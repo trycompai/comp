@@ -10,7 +10,7 @@
         "@trycompai/design-system": "1.1.19",
         "@types/cheerio": "^1.0.0",
         "@types/react-syntax-highlighter": "^15.5.13",
-        "@upstash/vector": "^1.2.3",
+        "@upstash/vector": "^1.2.6",
         "better-auth": "^1.6.23",
         "cheerio": "^1.2.0",
         "react-syntax-highlighter": "^15.6.6",
@@ -151,9 +151,9 @@
         "@trycompai/email": "workspace:*",
         "@trycompai/integration-platform": "workspace:*",
         "@trycompai/utils": "workspace:*",
-        "@upstash/ratelimit": "^2.0.8",
-        "@upstash/redis": "^1.34.2",
-        "@upstash/vector": "^1.2.2",
+        "@upstash/ratelimit": "^2.2.4",
+        "@upstash/redis": "^1.41.1",
+        "@upstash/vector": "^1.2.6",
         "adm-zip": "^0.6.0",
         "ai": "^6.0.175",
         "archiver": "^7.0.1",
@@ -296,8 +296,8 @@
         "@types/three": "^0.180.0",
         "@uiw/react-json-view": "^2.0.0-alpha.40",
         "@uploadthing/react": "^7.3.0",
-        "@upstash/ratelimit": "^2.0.5",
-        "@upstash/vector": "^1.2.2",
+        "@upstash/ratelimit": "^2.2.4",
+        "@upstash/vector": "^1.2.6",
         "@vercel/analytics": "^1.5.0",
         "@vercel/sandbox": "^0.0.21",
         "@vercel/sdk": "^1.7.1",
@@ -478,7 +478,7 @@
         "@trycompai/kv": "workspace:*",
         "@trycompai/ui": "workspace:*",
         "@types/jszip": "^3.4.1",
-        "@upstash/ratelimit": "^2.0.5",
+        "@upstash/ratelimit": "^2.2.4",
         "archiver": "^7.0.1",
         "better-auth": "^1.6.13",
         "class-variance-authority": "^0.7.1",
@@ -700,7 +700,7 @@
       "name": "@trycompai/kv",
       "version": "1.0.0",
       "dependencies": {
-        "@upstash/redis": "^1.34.2",
+        "@upstash/redis": "^1.41.1",
         "server-only": "0.0.1",
       },
       "devDependencies": {
@@ -3109,11 +3109,11 @@
 
     "@upstash/core-analytics": ["@upstash/core-analytics@0.0.10", "", { "dependencies": { "@upstash/redis": "^1.28.3" } }, "sha512-7qJHGxpQgQr9/vmeS1PktEwvNAF7TI4iJDi8Pu2CFZ9YUGHZH4fOP5TfYlZ4aVxfopnELiE4BS4FBjyK7V1/xQ=="],
 
-    "@upstash/ratelimit": ["@upstash/ratelimit@2.0.8", "", { "dependencies": { "@upstash/core-analytics": "^0.0.10" }, "peerDependencies": { "@upstash/redis": "^1.34.3" } }, "sha512-YSTMBJ1YIxsoPkUMX/P4DDks/xV5YYCswWMamU8ZIfK9ly6ppjRnVOyBhMDXBmzjODm4UQKcxsJPvaeFAijp5w=="],
+    "@upstash/ratelimit": ["@upstash/ratelimit@2.2.4", "", { "dependencies": { "@upstash/core-analytics": "^0.0.10" }, "peerDependencies": { "@upstash/redis": "^1.41.1" } }, "sha512-k58DPxT6GOTCYhMizgRRtsHX4UmEzlVXC+hfcGG2QUcyqgvYiAu0/B+hl8AfxP61oMme5HYl7B3pRRdfYe8E4w=="],
 
-    "@upstash/redis": ["@upstash/redis@1.38.0", "", { "dependencies": { "uncrypto": "^0.1.3" } }, "sha512-wu+dZBptlLy0+MCUEoHmzrY/TnmgDey3+c7EbIGwrLqAvkP8yi5MWZHYGIFtAygmL4Bkz2TdFu+eU0vFPncIcg=="],
+    "@upstash/redis": ["@upstash/redis@1.41.1", "", { "dependencies": { "uncrypto": "^0.1.3" } }, "sha512-HT5ixMRbylOM058GETYbh1DKV0Q5qL5bRf7YpOzpp3VR2YZNoYqsWznPvFWNFQEBTPcGANWoCDvA1+M2f6ub4w=="],
 
-    "@upstash/vector": ["@upstash/vector@1.2.3", "", {}, "sha512-yXsWKeuHNYyH72BcSZd3bV5ZD5MybAoTvKxkMaeV2UzuGfNzbHBVh5eO+ysTWTFAf8I9XcOueF4tZfAGjCa4Iw=="],
+    "@upstash/vector": ["@upstash/vector@1.2.6", "", {}, "sha512-pdpgV0HDuvxMtFLfoFuvJAJ5iXnyoQUKhs1sj/agEgdv3cC9sEdOJTMLU8B0pSDgdqtXrApI4AzOHbtIK0Mqlw=="],
 
     "@use-gesture/core": ["@use-gesture/core@10.3.1", "", {}, "sha512-WcINiDt8WjqBdUXye25anHiNxPc0VOrlT8F6LLkU6cycrOGUDyY/yyFmsg3k8i5OLvv25llc0QC45GhR/C8llw=="],
 

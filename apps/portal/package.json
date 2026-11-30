@@ -20,7 +20,7 @@
         "@trycompai/kv": "workspace:*",
         "@trycompai/ui": "workspace:*",
         "@types/jszip": "^3.4.1",
-        "@upstash/ratelimit": "^2.0.5",
+        "@upstash/ratelimit": "^2.2.4",
         "archiver": "^7.0.1",
         "better-auth": "^1.6.13",
         "class-variance-authority": "^0.7.1",
