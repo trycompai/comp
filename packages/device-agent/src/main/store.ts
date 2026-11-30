@@ -1,6 +1,8 @@
 import { app } from 'electron';
 import Store from 'electron-store';
 import type { CheckResult, StoredAuth } from '../shared/types';
+import { restrictToOwner } from './file-permissions';
+import { log } from './logger';
 import type { SecureTokenBlob } from './secure-storage';
 import { secureReadToken, secureStoreToken } from './secure-storage';
 
@@ -37,6 +39,7 @@ const defaultApiUrl = isDev ? 'http://localhost:3333' : __API_URL__;
 const store = new Store<StoreSchema>({
   name: 'comp-device-agent',
   encryptionKey: 'comp-device-agent-v1',
+  configFileMode: 0o600,
   defaults: {
     auth: null,
     portalUrl: defaultPortalUrl,
@@ -46,6 +49,11 @@ const store = new Store<StoreSchema>({
     openAtLogin: true,
   },
 });
+
+restrictToOwner(store.path);
+
+/** Holds the session when no OS keystore can protect it on disk. */
+let memoryAuth: StoredAuth | null = null;
 
 // Always sync URLs with the current environment so dev
 // doesn't accidentally keep a cached production URL (or vice-versa).
@@ -68,10 +76,12 @@ function isPersistedAuth(value: unknown): value is PersistedAuth {
 }
 
 export function getAuth(): StoredAuth | null {
+  if (memoryAuth) return memoryAuth;
+
   const raw = store.get('auth');
   if (!raw) return null;
 
-  if (isPersistedAuth(raw)) {
+  if (isPersistedAuth(raw) && raw.sessionTokenBlob.encrypted) {
     const token = secureReadToken(raw.sessionTokenBlob);
     if (!token) return null;
     return {
@@ -82,26 +92,39 @@ export function getAuth(): StoredAuth | null {
     };
   }
 
-  // Migrate legacy plaintext auth on first read.
-  const legacy = raw as LegacyPlaintextAuth;
-  const migrated: PersistedAuth = {
-    sessionTokenBlob: secureStoreToken(legacy.sessionToken),
-    cookieName: legacy.cookieName,
-    userId: legacy.userId,
-    organizations: legacy.organizations,
+  // Legacy record with a clear-text token: encrypt it, or move it to memory
+  // when no OS keystore is available. The session stays valid for this run.
+  const token = isPersistedAuth(raw)
+    ? secureReadToken(raw.sessionTokenBlob)
+    : (raw as LegacyPlaintextAuth).sessionToken;
+  if (!token) {
+    store.set('auth', null);
+    return null;
+  }
+  const auth: StoredAuth = {
+    sessionToken: token,
+    cookieName: raw.cookieName,
+    userId: raw.userId,
+    organizations: raw.organizations,
   };
-  store.set('auth', migrated);
-  return {
-    sessionToken: legacy.sessionToken,
-    cookieName: legacy.cookieName,
-    userId: legacy.userId,
-    organizations: legacy.organizations,
-  };
+  setAuth(auth);
+  return auth;
 }
 
 export function setAuth(auth: StoredAuth): void {
+  const sessionTokenBlob = secureStoreToken(auth.sessionToken);
+  if (!sessionTokenBlob) {
+    log(
+      'No OS keystore available: the session is kept in memory only. Sign in again after the agent restarts.',
+      'WARN',
+    );
+    memoryAuth = auth;
+    store.set('auth', null);
+    return;
+  }
+  memoryAuth = null;
   const persisted: PersistedAuth = {
-    sessionTokenBlob: secureStoreToken(auth.sessionToken),
+    sessionTokenBlob,
     cookieName: auth.cookieName,
     userId: auth.userId,
     organizations: auth.organizations,
@@ -110,6 +133,7 @@ export function setAuth(auth: StoredAuth): void {
 }
 
 export function clearAuth(): void {
+  memoryAuth = null;
   store.set('auth', null);
   store.set('lastCheckResults', []);
 }
