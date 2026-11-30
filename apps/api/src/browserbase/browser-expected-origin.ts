@@ -1,4 +1,10 @@
 import type { BrowserbaseSessionService } from './browserbase-session.service';
+import {
+  attachedFrames,
+  FRAME_PROBE,
+  isFrameRead,
+  type FrameRead,
+} from './browser-frame-probe';
 
 type Stagehand = import('@browserbasehq/stagehand').Stagehand;
 export type ActivePage = Awaited<
@@ -8,8 +14,11 @@ type ActiveFrame = ReturnType<ActivePage['frames']>[number];
 
 /** Only https on its default port may hold a stored credential. */
 const HTTPS_PORTS = ['', '443'];
-const HREF_PROBE = 'location.href';
-const PASSWORD_FIELD_PROBE = "!!document.querySelector('input[type=password]')";
+/** A frame that fails its first read is often still loading. */
+const FRAME_REREAD_DELAY_MS = 500;
+const UNREADABLE_FRAME = 'a frame that could not be read';
+
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Thrown when a stored secret is about to be typed onto a page that is not the
@@ -102,29 +111,28 @@ export function activePage(stagehand: Stagehand): ActivePage | null {
   return pages[pages.length - 1] ?? null;
 }
 
-async function frameHref(frame: ActiveFrame): Promise<string | null> {
+async function readFrameOnce(frame: ActiveFrame): Promise<FrameRead | null> {
   try {
-    const href = await frame.evaluate<string | null>(HREF_PROBE);
-    return typeof href === 'string' ? href : null;
+    const read = await frame.evaluate<unknown>(FRAME_PROBE);
+    return isFrameRead(read) ? read : null;
   } catch {
-    // Detached or unreadable frame — nothing can be typed into it either.
     return null;
   }
 }
 
-async function holdsPasswordField(frame: ActiveFrame): Promise<boolean> {
-  try {
-    return await frame.evaluate<boolean>(PASSWORD_FIELD_PROBE);
-  } catch {
-    return false;
-  }
+async function readFrame(frame: ActiveFrame): Promise<FrameRead | null> {
+  const read = await readFrameOnce(frame);
+  if (read) return read;
+  await delay(FRAME_REREAD_DELAY_MS);
+  return readFrameOnce(frame);
 }
 
 /**
  * A page can embed another site (a support widget, an identity form). act()
- * drives the accessibility tree, which can include child frames, so a
- * cross-origin frame holding a password field is where a secret could land
- * without the top-level URL ever showing it.
+ * drives the accessibility tree, which can include child frames, so a secret
+ * could land in a frame without the top-level URL ever showing it. Every frame
+ * must be readable, and a frame that holds focus or shows any text-entry field
+ * must be on the connection's host family.
  */
 async function assertFramesOnExpectedOrigin({
   page,
@@ -135,16 +143,17 @@ async function assertFramesOnExpectedOrigin({
   expectedOrigin: string;
   pageUrl: string;
 }): Promise<void> {
-  const frames = page.frames();
+  const frames = await attachedFrames(page.frames());
   for (const frame of frames) {
-    const href = await frameHref(frame);
-    if (!href) continue;
-    if (allowedCredentialHost({ url: href, expectedOrigin })) continue;
-    if (!(await holdsPasswordField(frame))) continue;
+    const read = await readFrame(frame);
+    if (read && !read.focused && !read.field) continue;
+    if (read && allowedCredentialHost({ url: read.origin, expectedOrigin })) {
+      continue;
+    }
     throw new UnexpectedPageOriginError({
       expectedOrigin,
       actualUrl: pageUrl,
-      frameUrl: href,
+      frameUrl: read?.href ?? UNREADABLE_FRAME,
     });
   }
 }
@@ -152,8 +161,8 @@ async function assertFramesOnExpectedOrigin({
 /**
  * Must be awaited IMMEDIATELY before every act() that carries a secret. Resolves
  * the page act() will act on, verifies it is https on the connection's own host
- * family, verifies no cross-origin frame holds a password field, and returns the
- * page so the caller can pin it with act(..., { page }).
+ * family, verifies every frame where a secret could land is on that family,
+ * and returns the page so the caller can pin it with act(..., { page }).
  *
  * Standalone because act() cannot be made atomic: this narrows the check-to-fill
  * window to the model call itself, and the caller fails closed on any refusal.

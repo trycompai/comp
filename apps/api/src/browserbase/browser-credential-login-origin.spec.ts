@@ -12,17 +12,40 @@ type Stagehand = import('@browserbasehq/stagehand').Stagehand;
 const VENDOR_ORIGIN = 'https://vendor.example.com';
 const HOSTILE_URL = 'https://vendor-login.example.net/session';
 
-const makeFrame = (input: { href: string; hasPassword: boolean }) => ({
-  evaluate: jest.fn((expression: string) =>
-    Promise.resolve(
-      expression.includes('location.href') ? input.href : input.hasPassword,
-    ),
+const attachedSession = (frameId: string) => ({
+  send: jest.fn(() =>
+    Promise.resolve({ frameTree: { frame: { id: frameId } } }),
   ),
 });
 
+const makeFrame = (input: { href: string; hasField: boolean }) => ({
+  frameId: 'frame_widget',
+  session: attachedSession('frame_widget'),
+  evaluate: jest.fn(() =>
+    Promise.resolve({
+      href: input.href,
+      origin: new URL(input.href).origin,
+      focused: false,
+      field: input.hasField,
+    }),
+  ),
+});
+
+const unreadableFrame = () => ({
+  frameId: 'frame_unreadable',
+  session: attachedSession('frame_unreadable'),
+  evaluate: jest.fn(() => Promise.reject(new Error('frame detached'))),
+});
+
+interface FakeFrame {
+  frameId: string;
+  session: { send: jest.Mock };
+  evaluate: jest.Mock;
+}
+
 const makePage = ({
   url = `${VENDOR_ORIGIN}/login`,
-  frames = [] as ReturnType<typeof makeFrame>[],
+  frames = [] as FakeFrame[],
 } = {}) => {
   let currentUrl = url;
   return {
@@ -171,9 +194,26 @@ describe('performCredentialLogin origin guard', () => {
   it('refuses when a cross-origin frame holds the credential field', async () => {
     const frame = makeFrame({
       href: 'https://vendor.example.net/widget',
-      hasPassword: true,
+      hasField: true,
     });
     const stagehand = makeStagehand(makePage({ frames: [frame] }));
+
+    const { assertion } = startLogin({ stagehand });
+    await jest.runAllTimersAsync();
+    await assertion;
+
+    expect(secretInstructions(stagehand.act)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a text field on another host',
+      () =>
+        makeFrame({ href: 'https://widget.example.net/form', hasField: true }),
+    ],
+    ['a frame it cannot read', unreadableFrame],
+  ])('types no secret when the page embeds %s', async (_label, frame) => {
+    const stagehand = makeStagehand(makePage({ frames: [frame()] }));
 
     const { assertion } = startLogin({ stagehand });
     await jest.runAllTimersAsync();
@@ -185,7 +225,7 @@ describe('performCredentialLogin origin guard', () => {
   it('fills when the cross-origin frame has no credential field', async () => {
     const frame = makeFrame({
       href: 'https://www.google.com/recaptcha/embed',
-      hasPassword: false,
+      hasField: false,
     });
     const stagehand = makeStagehand(makePage({ frames: [frame] }));
 
