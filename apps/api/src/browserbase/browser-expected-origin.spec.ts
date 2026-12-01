@@ -8,21 +8,47 @@ type Stagehand = import('@browserbasehq/stagehand').Stagehand;
 
 const VENDOR_ORIGIN = 'https://vendor.example.com';
 
-// Frames and pages are faked down to what the guard reads: the page's URL and
-// its frames' `location.href` / password-field probe. One shape serves both this
-// spec and browser-credential-login.spec.ts.
+let frameSeq = 0;
+
+// Frames and pages are faked down to what the guard reads: the frame tree its
+// CDP session reports, and what each frame reports about itself (address,
+// focus, text-entry field).
 const makeFrame = (input: {
   href?: string;
-  hasPassword?: boolean;
+  /** Defaults to the origin of `href`; `about:blank` frames inherit one. */
+  origin?: string;
+  /** The frame shows a field that accepts typed text. */
+  hasField?: boolean;
+  focused?: boolean;
   detached?: boolean;
-}) => ({
-  evaluate: jest.fn((expression: string) => {
-    if (input.detached) return Promise.reject(new Error('frame detached'));
-    if (expression.includes('location.href'))
-      return Promise.resolve(input.href);
-    return Promise.resolve(input.hasPassword ?? false);
-  }),
-});
+  /** Listed by Stagehand but gone from Chrome's frame tree. */
+  stale?: boolean;
+  /** The frame's CDP session cannot report its frame tree. */
+  sessionFails?: boolean;
+}) => {
+  frameSeq += 1;
+  const frameId = `frame_${frameSeq}`;
+  const treeId = input.stale ? 'frame_other' : frameId;
+  return {
+    frameId,
+    session: {
+      send: jest.fn(() =>
+        input.sessionFails
+          ? Promise.reject(new Error('target closed'))
+          : Promise.resolve({ frameTree: { frame: { id: treeId } } }),
+      ),
+    },
+    evaluate: jest.fn(() => {
+      if (input.detached) return Promise.reject(new Error('frame detached'));
+      return Promise.resolve({
+        href: input.href,
+        origin: input.origin ?? new URL(input.href ?? 'about:blank').origin,
+        focused: input.focused ?? false,
+        field: input.hasField ?? false,
+      });
+    }),
+  };
+};
 
 type FakeFrame = ReturnType<typeof makeFrame>;
 
@@ -163,7 +189,7 @@ describe('assertPageOnExpectedOrigin', () => {
   it('refuses a cross-origin frame that holds a password field', async () => {
     const frame = makeFrame({
       href: 'https://vendor.example.net/widget',
-      hasPassword: true,
+      hasField: true,
     });
     const promise = run({
       url: 'https://vendor.example.com/login',
@@ -178,7 +204,7 @@ describe('assertPageOnExpectedOrigin', () => {
   it('allows a cross-origin frame with no credential field (recaptcha, analytics)', async () => {
     const frame = makeFrame({
       href: 'https://www.google.com/recaptcha/embed',
-      hasPassword: false,
+      hasField: false,
     });
     const page = makePage({
       url: 'https://vendor.example.com/login',
@@ -187,8 +213,85 @@ describe('assertPageOnExpectedOrigin', () => {
     await expect(run({ url: page.url(), page })).resolves.toBe(page);
   });
 
-  it('ignores a detached frame it cannot read', async () => {
+  it.each([
+    ['an identifier or code field', { hasField: true }],
+    ['a focused frame with no field', { focused: true }],
+  ])(
+    'refuses an off-site frame that shows %s',
+    async (_label, state: { hasField?: boolean; focused?: boolean }) => {
+      const frame = makeFrame({
+        href: 'https://widget.example.net/form',
+        ...state,
+      });
+      const promise = run({
+        url: 'https://vendor.example.com/login',
+        frames: [frame],
+      });
+      await expect(promise).rejects.toBeInstanceOf(UnexpectedPageOriginError);
+      await expect(promise).rejects.toMatchObject({
+        frameUrl: 'https://widget.example.net/form',
+      });
+    },
+  );
+
+  it('refuses a sandboxed frame with a field (opaque origin)', async () => {
+    const frame = makeFrame({
+      href: 'https://vendor.example.com/embed',
+      origin: 'null',
+      hasField: true,
+    });
+    await expect(
+      run({ url: 'https://vendor.example.com/login', frames: [frame] }),
+    ).rejects.toBeInstanceOf(UnexpectedPageOriginError);
+  });
+
+  it('allows a field in a frame on the connection host family', async () => {
+    const frames = [
+      makeFrame({
+        href: 'https://login.vendor.example.com/form',
+        hasField: true,
+      }),
+      makeFrame({
+        href: 'about:blank',
+        origin: 'https://vendor.example.com',
+        hasField: true,
+        focused: true,
+      }),
+    ];
+    const page = makePage({ url: 'https://vendor.example.com/login', frames });
+    await expect(run({ url: page.url(), page })).resolves.toBe(page);
+  });
+
+  it('refuses a frame it cannot read', async () => {
     const frame = makeFrame({ detached: true });
+    const promise = run({
+      url: 'https://vendor.example.com/login',
+      frames: [frame],
+    });
+    await expect(promise).rejects.toBeInstanceOf(UnexpectedPageOriginError);
+    expect(frame.evaluate).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips a frame of an earlier document that Chrome no longer has', async () => {
+    const frame = makeFrame({ detached: true, stale: true });
+    const page = makePage({
+      url: 'https://vendor.example.com/login',
+      frames: [frame],
+    });
+    await expect(run({ url: page.url(), page })).resolves.toBe(page);
+    expect(frame.evaluate).not.toHaveBeenCalled();
+  });
+
+  it('reads a frame whose session cannot report its frame tree', async () => {
+    const frame = makeFrame({ detached: true, sessionFails: true });
+    await expect(
+      run({ url: 'https://vendor.example.com/login', frames: [frame] }),
+    ).rejects.toBeInstanceOf(UnexpectedPageOriginError);
+  });
+
+  it('reads a frame again when the first read fails (frame still loading)', async () => {
+    const frame = makeFrame({ href: 'https://www.google.com/recaptcha/embed' });
+    frame.evaluate.mockRejectedValueOnce(new Error('frame navigating'));
     const page = makePage({
       url: 'https://vendor.example.com/login',
       frames: [frame],
