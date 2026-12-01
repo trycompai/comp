@@ -1,4 +1,4 @@
-# Local-only infrastructure for the Atlas dev stack (.atlas/services.yaml).
+# Local-only infrastructure for .atlas/services.yaml (Atlas agent config).
 # Use it together with packages/db/docker-compose.yml under the project name
 # "comp-local". All values here are local development defaults, not secrets.
 services:

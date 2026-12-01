@@ -1,11 +1,12 @@
-# Local stack
+# Atlas local stack
 
-This document tells you how to start the full Comp AI stack on one machine with
-local services only. The stack is declared in `.atlas/services.yaml`. You can
-also run each `command` by hand with the same `env` values.
+This folder is configuration for the Atlas coding agent, which some maintainers
+use. You do not need it to work on Comp AI. For normal local development,
+follow the setup in the root `README.md`.
 
-All values in `.atlas/services.yaml` are local development defaults. They are
-not secrets. Do not use them in a deployed environment.
+`services.yaml` starts the full stack in an Atlas sandbox with local services
+only. All values in it are local development defaults. They are not secrets.
+Do not use them in a deployed environment.
 
 ## Services
 

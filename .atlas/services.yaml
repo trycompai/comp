@@ -1,4 +1,4 @@
-# Local dev stack for Atlas agents. Read docs/local-env.md first.
+# Atlas agent config (maintainers only). Read .atlas/README.md first.
 # Every value here is a local development default. None is a real secret.
 # Use http://localhost:<port> URLs in the browser: the API sets a host-only
 # session cookie, and the app reads it server-side on the same host.
