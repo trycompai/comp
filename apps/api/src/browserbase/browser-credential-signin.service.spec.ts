@@ -40,6 +40,7 @@ function makeSessions(extract: jest.Mock, act: jest.Mock) {
     createStagehand: jest.fn().mockResolvedValue({
       extract,
       act,
+      observe: jest.fn().mockResolvedValue([]),
       context: { pages: () => [page] },
     }),
     ensureActivePage: jest.fn().mockResolvedValue(page),

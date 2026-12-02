@@ -162,7 +162,7 @@ async function assertFramesOnExpectedOrigin({
  * Must be awaited IMMEDIATELY before every act() that carries a secret. Resolves
  * the page act() will act on, verifies it is https on the connection's own host
  * family, verifies every frame where a secret could land is on that family,
- * and returns the page so the caller can pin it with act(..., { page }).
+ * and returns the page so the caller can pin it with observe(..., { page }).
  *
  * Standalone because act() cannot be made atomic: this narrows the check-to-fill
  * window to the model call itself, and the caller fails closed on any refusal.
@@ -189,24 +189,4 @@ export async function assertPageOnExpectedOrigin({
 
   await assertFramesOnExpectedOrigin({ page: target, expectedOrigin, pageUrl });
   return target;
-}
-
-/**
- * Types one stored value: the check runs first, so on a refusal nothing is
- * handed to Stagehand and no secret reaches the page, then the verified page is
- * pinned for that one act.
- */
-export async function enterSecretField({
-  stagehand,
-  expectedOrigin,
-  instruction,
-  variables,
-}: {
-  stagehand: Stagehand;
-  expectedOrigin: string;
-  instruction: string;
-  variables: Record<string, string>;
-}): Promise<void> {
-  const page = await assertPageOnExpectedOrigin({ stagehand, expectedOrigin });
-  await stagehand.act(instruction, { variables, page });
 }
