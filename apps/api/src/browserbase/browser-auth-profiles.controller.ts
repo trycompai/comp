@@ -115,7 +115,7 @@ export class BrowserAuthProfilesController {
   }
 
   @Post('profiles/:profileId/session')
-  @RequirePermission('integration', 'read')
+  @RequirePermission('integration', 'update')
   @ApiOperation({
     summary: 'Start browser auth profile session',
     description:

@@ -49,6 +49,8 @@ jobs:
           src/auth/task-status-access.spec.ts
           src/auth/auth.controller.spec.ts
           src/auth/permission.guard.spec.ts
+          src/auth/require-any-permission.decorator.spec.ts
+          src/browserbase/browserbase-session-permissions.spec.ts
           src/auth/auth-context.decorator.spec.ts
           src/auth/membership-route-policy.spec.ts
           src/auth/mcp-oauth-hooks.spec.ts
