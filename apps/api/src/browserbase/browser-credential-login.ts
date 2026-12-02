@@ -1,8 +1,8 @@
 import {
-  enterSecretField,
   expectedOriginOf,
   UnexpectedPageOriginError,
 } from './browser-expected-origin';
+import { enterSecretField } from './browser-secret-entry';
 import type { BrowserbaseSessionService } from './browserbase-session.service';
 import type {
   BrowserCredentialVaultAdapter,

@@ -10,20 +10,44 @@ type Stagehand = import('@browserbasehq/stagehand').Stagehand;
 
 const VENDOR_ORIGIN = 'https://vendor.example.com';
 
-// Only what the code reads: act() plus the page handle the origin guard resolves.
+// Only what the code reads: act(), observe(), the page and its main frame.
+const originOf = (url: string) => new URL(url).origin;
+const mainFrameTree = (url: string) =>
+  Promise.resolve({
+    frameTree: { frame: { id: 'main', url, securityOrigin: originOf(url) } },
+  });
 const makePage = (url = `${VENDOR_ORIGIN}/login`) => {
   let currentUrl = url;
+  const fill = jest.fn().mockResolvedValue(undefined);
+  const mainFrame = {
+    frameId: 'main',
+    session: { send: jest.fn(() => mainFrameTree(currentUrl)) },
+    locator: jest.fn(() => ({ fill })),
+  };
   return {
+    fill,
     goto: jest.fn().mockResolvedValue(undefined),
     url: jest.fn(() => currentUrl),
     frames: jest.fn(() => []),
+    mainFrame: () => mainFrame,
     setUrl: (next: string) => {
       currentUrl = next;
     },
   };
 };
+// observe() answers with a fill of the instruction's one variable.
+const observeField = (_: string, options: { variables: object }) =>
+  Promise.resolve([
+    {
+      method: 'fill',
+      arguments: [`%${Object.keys(options.variables)[0]}%`],
+      selector: 'xpath=/html/body/form[1]/input[1]',
+    },
+  ]);
 const makeStagehand = (page = makePage()) => ({
+  page,
   act: jest.fn().mockResolvedValue(undefined),
+  observe: jest.fn(observeField),
   context: { pages: () => [page] },
 });
 const makeSessions = (page: ReturnType<typeof makePage>) => ({
@@ -66,11 +90,11 @@ describe('performCredentialLogin', () => {
 
     // act() does one thing per call, so username, password and the code are
     // each their own step (a single combined instruction would only fill one).
-    const calls = stagehand.act.mock.calls as [string, unknown?][];
+    const calls = stagehand.observe.mock.calls;
     const findCall = (needle: string) =>
       calls.find(([instruction]) => instruction.includes(needle));
 
-    // Each secret-carrying act also pins the page the origin guard verified.
+    // Each secret-carrying observe also pins the page the origin guard verified.
     expect(findCall('%username%')?.[1]).toMatchObject({
       variables: { username: 'alice' },
       page: expect.objectContaining({ url: expect.any(Function) }),
@@ -81,9 +105,18 @@ describe('performCredentialLogin', () => {
     expect(findCall('%code%')?.[1]).toMatchObject({
       variables: { code: '424242' },
     });
+    expect(stagehand.page.fill.mock.calls).toEqual([
+      ['alice'],
+      [password],
+      ['424242'],
+    ]);
 
     // No raw secret value may appear in any instruction sent to the LLM.
-    for (const [instruction] of calls) {
+    const instructions = [
+      ...calls.map(([instruction]) => instruction),
+      ...(stagehand.act.mock.calls as [string][]).map(([i]) => i),
+    ];
+    for (const instruction of instructions) {
       expect(instruction).not.toContain(password);
       expect(instruction).not.toContain('alice');
       expect(instruction).not.toContain('424242');
