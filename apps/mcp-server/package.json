@@ -30,7 +30,8 @@
   "overrides": {
     "@modelcontextprotocol/sdk": "1.32.1",
     "hono": ">=4.12.25",
-    "fast-uri": ">=3.1.2"
+    "fast-uri": ">=3.1.2",
+    "cross-spawn": "^7.1.0"
   },
   "devDependencies": {
     "@anthropic-ai/mcpb": "^1.2.0",
