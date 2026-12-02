@@ -25,6 +25,33 @@ export interface RequiredPermission {
  */
 export const PERMISSIONS_KEY = 'required_permissions';
 
+/** Metadata key of `@RequireAnyPermission`: any one of these permissions passes. */
+export const ANY_PERMISSION_KEY = 'any_of_permissions';
+
+/** Whether `has` grants every permission of at least one of the sets. */
+function grantsAnySet(
+  sets: RequiredPermission[][],
+  has: (resource: string, action: string) => boolean,
+): boolean {
+  return sets.some((set) =>
+    set.every((perm) =>
+      perm.actions.every((action) => has(perm.resource, action)),
+    ),
+  );
+}
+
+/** Merge the actions of one permission set into a better-auth permission body. */
+function toPermissionBody(set: RequiredPermission[]): Record<string, string[]> {
+  const body: Record<string, string[]> = {};
+  for (const perm of set) {
+    const existing = body[perm.resource];
+    body[perm.resource] = existing
+      ? [...new Set([...existing, ...perm.actions])]
+      : perm.actions;
+  }
+  return body;
+}
+
 /**
  * PermissionGuard - Validates user permissions using better-auth's SDK
  *
@@ -57,6 +84,14 @@ export class PermissionGuard implements CanActivate {
       return true;
     }
 
+    const anyOf = this.reflector.get<RequiredPermission[] | undefined>(
+      ANY_PERMISSION_KEY,
+      context.getHandler(),
+    );
+    const permissionSets = anyOf?.length
+      ? anyOf.map((perm) => [perm])
+      : [requiredPermissions];
+
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
 
     // API key scope enforcement
@@ -81,10 +116,8 @@ export class PermissionGuard implements CanActivate {
       }
 
       // Scoped keys: enforce permissions
-      const hasAllPerms = requiredPermissions.every((perm) =>
-        perm.actions.every((action) =>
-          scopes.includes(`${perm.resource}:${action}`),
-        ),
+      const hasAllPerms = grantsAnySet(permissionSets, (resource, action) =>
+        scopes.includes(`${resource}:${action}`),
       );
 
       if (!hasAllPerms) {
@@ -100,10 +133,8 @@ export class PermissionGuard implements CanActivate {
         throw new ForbiddenException('Unknown service');
       }
 
-      const hasAllPerms = requiredPermissions.every((perm) =>
-        perm.actions.every((action) =>
-          service.permissions.includes(`${perm.resource}:${action}`),
-        ),
+      const hasAllPerms = grantsAnySet(permissionSets, (resource, action) =>
+        service.permissions.includes(`${resource}:${action}`),
       );
 
       if (!hasAllPerms) {
@@ -121,14 +152,7 @@ export class PermissionGuard implements CanActivate {
       return true;
     }
 
-    // Build required permissions map, merging actions for duplicate resources
-    const permissionBody: Record<string, string[]> = {};
-    for (const perm of requiredPermissions) {
-      const existing = permissionBody[perm.resource];
-      permissionBody[perm.resource] = existing
-        ? [...new Set([...existing, ...perm.actions])]
-        : perm.actions;
-    }
+    const permissionBodies = permissionSets.map(toPermissionBody);
 
     // MCP OAuth tokens are not better-auth sessions, so `hasPermission` (which
     // resolves a session + active org) can't authorize them. Check the required
@@ -139,12 +163,12 @@ export class PermissionGuard implements CanActivate {
         request.organizationId,
         request.userRoles ?? [],
       );
-      const granted = Object.entries(permissionBody).every(([resource, actions]) =>
-        actions.every((action) => permissionsGrant(perms, resource, action)),
+      const granted = grantsAnySet(permissionSets, (resource, action) =>
+        permissionsGrant(perms, resource, action),
       );
       if (!granted) {
         this.logger.warn(
-          `[PermissionGuard] MCP OAuth access denied for ${request.method} ${request.url}. Required: ${JSON.stringify(permissionBody)}`,
+          `[PermissionGuard] MCP OAuth access denied for ${request.method} ${request.url}. Required one of: ${JSON.stringify(permissionBodies)}`,
         );
         throw new ForbiddenException('Access denied');
       }
@@ -152,11 +176,17 @@ export class PermissionGuard implements CanActivate {
     }
 
     try {
-      const hasPermission = await this.checkPermission(request, permissionBody);
+      let hasPermission = false;
+      for (const permissionBody of permissionBodies) {
+        if (await this.checkPermission(request, permissionBody)) {
+          hasPermission = true;
+          break;
+        }
+      }
 
       if (!hasPermission) {
         this.logger.warn(
-          `[PermissionGuard] Access denied for ${request.method} ${request.url}. Required: ${JSON.stringify(permissionBody)}`,
+          `[PermissionGuard] Access denied for ${request.method} ${request.url}. Required one of: ${JSON.stringify(permissionBodies)}`,
         );
         throw new ForbiddenException('Access denied');
       }

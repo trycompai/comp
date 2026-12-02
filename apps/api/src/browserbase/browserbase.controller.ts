@@ -23,6 +23,7 @@ import type { Response } from 'express';
 import { OrganizationId } from '../auth/auth-context.decorator';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
+import { RequireAnyPermission } from '../auth/require-any-permission.decorator';
 import { RequirePermission } from '../auth/require-permission.decorator';
 import { BrowserbaseService } from './browserbase.service';
 import {
@@ -115,7 +116,7 @@ export class BrowserbaseController {
   // ===== Session Management =====
 
   @Post('session')
-  @RequirePermission('integration', 'read')
+  @RequirePermission('integration', 'update')
   @ApiOperation({
     summary: 'Create a new browser session',
     description: 'Creates a new browser session using the org context',
@@ -136,7 +137,11 @@ export class BrowserbaseController {
   }
 
   @Post('session/close')
-  @RequirePermission('integration', 'read')
+  // Live automation runs and step tests (task:update) close their own sessions.
+  @RequireAnyPermission(
+    { resource: 'integration', actions: ['update'] },
+    { resource: 'task', actions: ['update'] },
+  )
   @ApiOperation({
     summary: 'Close a browser session',
   })
@@ -182,7 +187,7 @@ export class BrowserbaseController {
   }
 
   @Post('check-auth')
-  @RequirePermission('integration', 'read')
+  @RequirePermission('integration', 'update')
   @ApiOperation({
     summary: 'Check authentication status',
     description: 'Checks if the user is logged in on the specified site',
