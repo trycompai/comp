@@ -535,6 +535,62 @@ describe('PeopleInviteService', () => {
       expect(mockDb.invitation.create).not.toHaveBeenCalled();
     });
 
+    describe('invite to the caller own address', () => {
+      const mockSelf = (role: string) => {
+        (mockDb.user.findFirst as jest.Mock).mockResolvedValue({
+          id: 'user_caller',
+          email: 'caller@example.com',
+          emailVerified: true,
+        });
+        (mockDb.member.findFirst as jest.Mock).mockResolvedValue({
+          id: 'member_caller',
+          role,
+          deactivated: false,
+          isActive: true,
+        });
+      };
+
+      it('refuses a role that the caller does not hold', async () => {
+        mockSelf('admin');
+
+        const results = await service.inviteMembers({
+          ...baseParams,
+          callerRole: 'admin',
+          invites: [{ email: 'Caller@example.com', roles: ['owner'] }],
+        });
+
+        expect(results[0].success).toBe(false);
+        expect(results[0].error).toContain('You cannot change your own role');
+        expect(mockDb.member.update).not.toHaveBeenCalled();
+        expect(mockDb.invitation.create).not.toHaveBeenCalled();
+      });
+
+      it('refuses a comma-joined role element that holds a new role', async () => {
+        mockSelf('employee');
+
+        const results = await service.inviteMembers({
+          ...baseParams,
+          invites: [{ email: 'caller@example.com', roles: ['employee, owner'] }],
+        });
+
+        expect(results[0].success).toBe(false);
+        expect(mockDb.member.update).not.toHaveBeenCalled();
+      });
+
+      it('accepts roles that the caller already holds and changes nothing', async () => {
+        mockSelf('admin,employee');
+
+        const results = await service.inviteMembers({
+          ...baseParams,
+          invites: [{ email: 'caller@example.com', roles: ['admin'] }],
+        });
+
+        expect(results[0].success).toBe(true);
+        expect(mockDb.member.update).not.toHaveBeenCalled();
+        expect(mockDb.invitation.create).not.toHaveBeenCalled();
+      });
+    });
+
     it('unions roles for an active member re-added via the employee path', async () => {
       (mockDb.organization.findUnique as jest.Mock).mockResolvedValue({
         name: 'Test Org',

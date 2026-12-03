@@ -1,9 +1,14 @@
 import { ForbiddenException } from '@nestjs/common';
-import { authorizeRoleRestoration, toMemberActor } from './role-authorization';
+import {
+  authorizeRoleRestoration,
+  authorizeSelfInvite,
+  toMemberActor,
+} from './role-authorization';
 
 jest.mock('@db', () => ({
   db: {
     member: { findFirst: jest.fn() },
+    user: { findFirst: jest.fn() },
     organizationRole: { findMany: jest.fn() },
   },
 }));
@@ -52,6 +57,56 @@ const mockCustomRoles = (roles: Record<string, object>) => {
 };
 
 const actor = { userId: 'usr_caller' };
+
+describe('authorizeSelfInvite', () => {
+  const invite = (roles: string[], extra: { isApiKey?: boolean } = {}) =>
+    authorizeSelfInvite({
+      organizationId: ORG,
+      callerUserId: 'usr_caller',
+      email: 'caller@example.com',
+      roles,
+      ...extra,
+    });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCaller('People Manager');
+  });
+
+  it('refuses a role the caller does not hold on its own address', async () => {
+    (db.user.findFirst as jest.Mock).mockResolvedValue({ id: 'usr_caller' });
+
+    await expect(invite(['admin'])).rejects.toThrow(
+      'You cannot change your own role',
+    );
+  });
+
+  it('splits comma-joined role elements before the check', async () => {
+    (db.user.findFirst as jest.Mock).mockResolvedValue({ id: 'usr_caller' });
+
+    await expect(invite(['People Manager, owner'])).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('allows roles the caller already holds', async () => {
+    (db.user.findFirst as jest.Mock).mockResolvedValue({ id: 'usr_caller' });
+
+    await expect(invite([' People Manager '])).resolves.toBeUndefined();
+  });
+
+  it('does not apply to another address', async () => {
+    (db.user.findFirst as jest.Mock).mockResolvedValue({ id: 'usr_other' });
+
+    await expect(invite(['admin'])).resolves.toBeUndefined();
+    expect(db.member.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('does not apply to API keys', async () => {
+    await expect(invite(['admin'], { isApiKey: true })).resolves.toBeUndefined();
+    expect(db.user.findFirst).not.toHaveBeenCalled();
+  });
+});
 
 describe('authorizeRoleRestoration — reinstatement is a role grant', () => {
   beforeEach(() => {

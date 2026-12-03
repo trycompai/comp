@@ -8,6 +8,9 @@ import {
 
 const OWNER_ROLE = 'owner';
 
+const SELF_ROLE_CHANGE_ERROR =
+  'You cannot change your own role. Use /organization/transfer-ownership to change ownership.';
+
 /**
  * Parse a comma-separated role string into a clean list of role names.
  */
@@ -54,9 +57,7 @@ export async function authorizeRoleChange({
   const newRoles = parseRoles(newRole);
 
   if (targetMember.userId === callerUserId) {
-    throw new ForbiddenException(
-      'You cannot change your own role. Use /organization/transfer-ownership to change ownership.',
-    );
+    throw new ForbiddenException(SELF_ROLE_CHANGE_ERROR);
   }
 
   const newHasOwner = newRoles.includes(OWNER_ROLE);
@@ -102,6 +103,43 @@ export async function authorizeRoleChange({
   if (newRolesError) {
     throw new ForbiddenException(newRolesError);
   }
+}
+
+/**
+ * An invite to the caller's own address merges the invited roles into the
+ * caller's member row, so it is a self role change. Allow it only when every
+ * invited role is already held, the same rule as `authorizeRoleChange`.
+ */
+export async function authorizeSelfInvite({
+  organizationId,
+  callerUserId,
+  isApiKey,
+  email,
+  roles,
+}: {
+  organizationId: string;
+  callerUserId: string;
+  isApiKey?: boolean;
+  email: string;
+  roles: string[];
+}): Promise<void> {
+  if (isApiKey || !callerUserId) return;
+
+  const invitedUser = await db.user.findFirst({
+    where: { email: { equals: email, mode: 'insensitive' } },
+    select: { id: true },
+  });
+  if (invitedUser?.id !== callerUserId) return;
+
+  const callerMember = await db.member.findFirst({
+    where: { userId: callerUserId, organizationId },
+    select: { role: true },
+  });
+  const heldRoles = new Set(parseRoles(callerMember?.role));
+  const invitedRoles = parseRoles(roles.join(','));
+  if (invitedRoles.every((role) => heldRoles.has(role))) return;
+
+  throw new ForbiddenException(SELF_ROLE_CHANGE_ERROR);
 }
 
 /** Who is asking. Session callers carry a userId; API keys carry only scopes. */

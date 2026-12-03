@@ -17,6 +17,7 @@ import {
 import type { InviteItemDto } from './dto/invite-people.dto';
 import { checkAutoCompletePhases } from '../frameworks/frameworks-timeline.helper';
 import { TimelinesService } from '../timelines/timelines.service';
+import { authorizeSelfInvite } from './utils/role-authorization';
 
 export interface InviteResult {
   email: string;
@@ -83,6 +84,14 @@ export class PeopleInviteService {
         }
 
         const email = invite.email.toLowerCase();
+        await authorizeSelfInvite({
+          organizationId,
+          callerUserId,
+          isApiKey,
+          email,
+          roles: invite.roles,
+        });
+
         const isStrictlyEmployee = invite.roles.every(isRestrictedRole);
 
         const hasCompliance = await this.rolesHaveComplianceObligation(
