@@ -1,199 +1,286 @@
-const mockGetSessionFromCtx = jest.fn();
+const mockAdoptLegacyRefreshToken = jest.fn();
 
 jest.mock('better-auth/api', () => ({
-  APIError: class APIError extends Error {
-    constructor(
-      readonly status: string,
-      readonly body: Record<string, unknown>,
-    ) {
-      super(status);
-    }
-  },
-  createAuthMiddleware: (handler: unknown) => handler,
-  getSessionFromCtx: (...args: unknown[]) => mockGetSessionFromCtx(...args),
+  APIError: class APIError extends Error {},
+  getSessionFromCtx: jest.fn(),
 }));
 
-import { readFileSync } from 'fs';
-import { join } from 'path';
+jest.mock('./mcp-refresh-adoption', () => ({
+  adoptLegacyRefreshToken: (...args: unknown[]) =>
+    mockAdoptLegacyRefreshToken(...args),
+}));
+
 import { mcpOAuthBeforeHook } from './mcp-oauth-hooks';
+
+interface HookPatch {
+  context: { body?: Record<string, unknown>; query?: Record<string, unknown> };
+}
 
 const runHook = mcpOAuthBeforeHook as unknown as (
   ctx: unknown,
-) => Promise<unknown>;
+) => Promise<HookPatch | undefined>;
 
-const OWNER = { user: { id: 'user_1' }, session: { id: 'sess_1' } };
-const OTHER_USER = { user: { id: 'user_2' }, session: { id: 'sess_2' } };
-
-function pendingValue(overrides: Record<string, unknown> = {}) {
-  return JSON.stringify({
-    clientId: 'client_1',
-    redirectURI: 'https://client.example.com/callback',
-    scope: ['openid'],
-    userId: 'user_1',
-    requireConsent: true,
-    ...overrides,
-  });
+function basicHeader(clientId: string, clientSecret: string): string {
+  const encoded = `${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`;
+  return `Basic ${Buffer.from(encoded, 'utf8').toString('base64')}`;
 }
 
-function makeCtx({
-  path,
-  body,
-  query,
-  cookieCode = null,
-  verificationValue = null,
-}: {
-  path: string;
-  body?: unknown;
-  query?: Record<string, unknown>;
-  cookieCode?: string | null;
-  verificationValue?: string | null;
-}) {
-  return {
-    path,
-    body,
-    query,
-    getSignedCookie: jest.fn().mockResolvedValue(cookieCode),
-    context: {
-      secret: 'test-secret',
-      internalAdapter: {
-        findVerificationValue: jest
-          .fn()
-          .mockResolvedValue(
-            verificationValue ? { value: verificationValue } : null,
-          ),
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockAdoptLegacyRefreshToken.mockResolvedValue(true);
+});
+
+describe('authorize requests: forced consent and default scope', () => {
+  it('returns the consent prompt on the query and keeps every other parameter', async () => {
+    const result = await runHook({
+      path: '/oauth2/authorize',
+      method: 'GET',
+      query: {
+        client_id: 'local-gram-client',
+        redirect_uri: 'http://localhost:9876/callback',
+        scope: 'openid offline_access',
+        state: 'xyz',
       },
-    },
-  };
-}
+    });
 
-describe('mcpOAuthBeforeHook', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    mockGetSessionFromCtx.mockResolvedValue(OWNER);
-  });
-
-  it('ignores unrelated paths', async () => {
-    const ctx = makeCtx({ path: '/sign-in/email-otp', body: {} });
-    await expect(runHook(ctx)).resolves.toBeUndefined();
-    expect(mockGetSessionFromCtx).not.toHaveBeenCalled();
-  });
-
-  describe('client registration', () => {
-    it('refuses client registration', async () => {
-      mockGetSessionFromCtx.mockResolvedValue(OWNER);
-      const ctx = makeCtx({
-        path: '/mcp/register',
-        body: {
-          redirect_uris: ['https://client.example.com/callback'],
-          client_name: 'Client',
+    expect(result).toEqual({
+      context: {
+        query: {
+          client_id: 'local-gram-client',
+          redirect_uri: 'http://localhost:9876/callback',
+          scope: 'openid offline_access',
+          state: 'xyz',
+          prompt: 'consent',
         },
-      });
-
-      await expect(runHook(ctx)).rejects.toMatchObject({
-        status: 'FORBIDDEN',
-        body: { error: 'access_denied' },
-      });
+      },
     });
   });
 
-  it.each([undefined, 'none', 'login', ['none', 'consent']])(
-    'always asks for consent on authorization requests (prompt %p)',
-    async (prompt) => {
-      const query = {
-        client_id: 'client_1',
-        redirect_uri: 'https://client.example.com/callback',
-        response_type: 'code',
-        state: 'xyz',
-      };
+  it('replaces a prompt the client sent, as the 1.6 hook did', async () => {
+    const result = await runHook({
+      path: '/oauth2/authorize',
+      method: 'GET',
+      query: { client_id: 'c', prompt: 'login' },
+    });
 
-      await expect(
-        runHook(
-          makeCtx({ path: '/mcp/authorize', query: { ...query, prompt } }),
-        ),
-      ).resolves.toEqual({
-        context: { query: { ...query, prompt: 'consent' } },
+    expect(result).toEqual({
+      context: {
+        query: { client_id: 'c', prompt: 'consent', scope: 'openid' },
+      },
+    });
+  });
+
+  it('adds the prompt when the request has no query object', async () => {
+    const result = await runHook({ path: '/oauth2/authorize', method: 'GET' });
+
+    expect(result).toEqual({
+      context: { query: { prompt: 'consent', scope: 'openid' } },
+    });
+  });
+
+  it.each([
+    ['omits scope', {}],
+    ['sends an empty scope', { scope: '' }],
+    ['sends a blank scope', { scope: '   ' }],
+  ])('supplies the 1.6 openid default when a GET %s', async (_label, extra) => {
+    const result = await runHook({
+      path: '/oauth2/authorize',
+      method: 'GET',
+      query: { client_id: 'c', ...extra },
+    });
+
+    expect(result?.context.query?.['scope']).toBe('openid');
+  });
+
+  it('leaves a scope the client asked for alone', async () => {
+    const result = await runHook({
+      path: '/oauth2/authorize',
+      method: 'GET',
+      query: { client_id: 'c', scope: 'openid profile' },
+    });
+
+    expect(result?.context.query?.['scope']).toBe('openid profile');
+  });
+
+  it('patches the body of an external POST, which ignores the query', async () => {
+    const result = await runHook({
+      path: '/oauth2/authorize',
+      method: 'POST',
+      body: {
+        client_id: 'c',
+        response_type: 'code',
+        redirect_uri: 'http://localhost:9876/callback',
+      },
+      query: { client_id: 'c' },
+    });
+
+    expect(result).toEqual({
+      context: {
+        body: {
+          client_id: 'c',
+          response_type: 'code',
+          redirect_uri: 'http://localhost:9876/callback',
+          prompt: 'consent',
+          scope: 'openid',
+        },
+      },
+    });
+  });
+
+  it.each([
+    ['no oauth_query', {}],
+    ['an empty oauth_query', { oauth_query: '' }],
+    [
+      'a signed oauth_query',
+      { oauth_query: 'client_id=c&scope=openid&sig=s&exp=1' },
+    ],
+  ])(
+    'still forces consent on an external POST with %s',
+    async (_label, extra) => {
+      // A body string is not a dispatch marker: a client can send one too.
+      const result = await runHook({
+        path: '/oauth2/authorize',
+        method: 'POST',
+        body: { client_id: 'c', ...extra },
+        query: { client_id: 'c' },
       });
+
+      expect(result?.context.body).toEqual(
+        expect.objectContaining({ prompt: 'consent' }),
+      );
+      expect(result?.context.query).toBeUndefined();
     },
   );
 
-  describe('consent submissions', () => {
-    it('allows the user the pending authorization belongs to', async () => {
-      const ctx = makeCtx({
-        path: '/oauth2/consent',
-        body: { accept: true, consent_code: 'code_1' },
-        verificationValue: pendingValue(),
+  it.each([
+    ['the consent endpoint resumes the flow', { accept: true }],
+    ['the continue endpoint resumes the flow', { postLogin: true }],
+  ])(
+    'leaves the provider’s own continuation alone when %s',
+    async (_label, body) => {
+      // The provider re-enters its authorize endpoint through dispatchAuthEndpoint
+      // with a server-owned `authorizeSettings` field; forcing the prompt again
+      // would loop the user back to the consent page.
+      const result = await runHook({
+        path: '/oauth2/authorize',
+        method: 'POST',
+        authorizeSettings: {},
+        body,
+        query: { client_id: 'c' },
       });
 
-      await expect(runHook(ctx)).resolves.toBeUndefined();
-      expect(
-        ctx.context.internalAdapter.findVerificationValue,
-      ).toHaveBeenCalledWith('code_1');
-    });
+      expect(result).toBeUndefined();
+    },
+  );
 
-    it.each([
-      ['a different signed-in user', OTHER_USER, pendingValue()],
-      ['an unknown code', OWNER, null],
-    ])('refuses %s', async (_label, session, verificationValue) => {
-      mockGetSessionFromCtx.mockResolvedValue(session);
-      const ctx = makeCtx({
-        path: '/oauth2/consent',
-        body: { accept: true, consent_code: 'code_1' },
-        verificationValue,
-      });
+  it('does not mutate the context it was given', async () => {
+    const ctx = {
+      path: '/oauth2/authorize',
+      method: 'GET',
+      query: { client_id: 'c' },
+    };
 
-      await expect(runHook(ctx)).rejects.toMatchObject({
-        status: 'UNAUTHORIZED',
-        body: { error: 'invalid_request', error_description: 'Invalid code' },
-      });
-    });
+    await runHook(ctx);
 
-    it('checks the code from the signed cookie when the body has none', async () => {
-      mockGetSessionFromCtx.mockResolvedValue(OTHER_USER);
-      const ctx = makeCtx({
-        path: '/oauth2/consent',
-        body: { accept: true },
-        cookieCode: 'code_from_cookie',
-        verificationValue: pendingValue(),
-      });
-
-      await expect(runHook(ctx)).rejects.toMatchObject({
-        status: 'UNAUTHORIZED',
-      });
-      expect(
-        ctx.context.internalAdapter.findVerificationValue,
-      ).toHaveBeenCalledWith('code_from_cookie');
-    });
-
-    it('leaves requests without a code to better-auth', async () => {
-      const noCode = makeCtx({
-        path: '/oauth2/consent',
-        body: { accept: true },
-      });
-      await expect(runHook(noCode)).resolves.toBeUndefined();
-    });
-
-    it('refuses a consent submission without a session cookie', async () => {
-      mockGetSessionFromCtx.mockResolvedValue(null);
-      const noSession = makeCtx({
-        path: '/oauth2/consent',
-        body: { accept: true, consent_code: 'code_1' },
-      });
-      await expect(runHook(noSession)).rejects.toMatchObject({
-        status: 'UNAUTHORIZED',
-      });
-      expect(
-        noSession.context.internalAdapter.findVerificationValue,
-      ).not.toHaveBeenCalled();
-    });
+    // better-auth merges only the returned patch (runBeforeHooks in
+    // better-auth dist/api/dispatch.mjs), so mutation would be lost.
+    expect(ctx.query).toEqual({ client_id: 'c' });
   });
 });
 
-describe('auth.server.ts MCP OAuth wiring (structural)', () => {
-  const authServer = readFileSync(join(__dirname, 'auth.server.ts'), 'utf-8');
+describe('token requests: 1.6 refresh carry-over', () => {
+  const REFRESH = {
+    grant_type: 'refresh_token',
+    refresh_token: 'legacy-rt',
+  };
 
-  it('runs the hook before every endpoint and configures a consent page', () => {
-    expect(authServer).toContain('return mcpOAuthBeforeHook(ctx);');
-    expect(authServer).toContain('consentPage: mcpConsentPage,');
+  it('adopts with the client from a Basic header and no body client_id', async () => {
+    await runHook({
+      path: '/oauth2/token',
+      method: 'POST',
+      headers: new Headers({
+        authorization: basicHeader('local-gram-client', 'secret'),
+      }),
+      body: REFRESH,
+    });
+
+    expect(mockAdoptLegacyRefreshToken).toHaveBeenCalledWith({
+      refreshToken: 'legacy-rt',
+      clientId: 'local-gram-client',
+      clientSecret: 'secret',
+    });
+  });
+
+  it('adopts with body credentials when there is no Basic header', async () => {
+    await runHook({
+      path: '/oauth2/token',
+      method: 'POST',
+      headers: new Headers(),
+      body: { ...REFRESH, client_id: 'c', client_secret: 'secret' },
+    });
+
+    expect(mockAdoptLegacyRefreshToken).toHaveBeenCalledWith({
+      refreshToken: 'legacy-rt',
+      clientId: 'c',
+      clientSecret: 'secret',
+    });
+  });
+
+  it('does not adopt when the body names another client than the header', async () => {
+    // 1.6 refused this request; adopting first would hand the grant to the
+    // header client on a request that must fail.
+    await runHook({
+      path: '/oauth2/token',
+      method: 'POST',
+      headers: new Headers({
+        authorization: basicHeader('local-gram-client', 'secret'),
+      }),
+      body: { ...REFRESH, client_id: 'someone-else' },
+    });
+
+    expect(mockAdoptLegacyRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it('does not adopt when the request names no client at all', async () => {
+    await runHook({
+      path: '/oauth2/token',
+      method: 'POST',
+      headers: new Headers(),
+      body: REFRESH,
+    });
+
+    expect(mockAdoptLegacyRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it('does not adopt a non-refresh grant', async () => {
+    await runHook({
+      path: '/oauth2/token',
+      method: 'POST',
+      headers: new Headers({
+        authorization: basicHeader('local-gram-client', 'secret'),
+      }),
+      body: { grant_type: 'authorization_code', code: 'abc' },
+    });
+
+    expect(mockAdoptLegacyRefreshToken).not.toHaveBeenCalled();
+  });
+});
+
+describe('paths that need nothing', () => {
+  it.each([
+    ['/oauth2/consent', { oauth_query: 'client_id=c&sig=s' }],
+    ['/oauth2/register', { redirect_uris: ['http://localhost/cb'] }],
+    ['/oauth2/continue', {}],
+    ['/mcp/get-session', {}],
+  ])('does not touch %s', async (path, body) => {
+    const result = await runHook({
+      path,
+      method: 'POST',
+      body,
+      query: { client_id: 'c' },
+    });
+
+    expect(result).toBeUndefined();
+    expect(mockAdoptLegacyRefreshToken).not.toHaveBeenCalled();
   });
 });

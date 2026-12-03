@@ -10,15 +10,17 @@ import { useState } from 'react';
 interface GithubSignInProps {
   inviteCode?: string;
   redirectTo?: string;
+  /** API path that resumes a pending OAuth authorization after sign-in. */
+  oauthResumePath?: string;
 }
 
-export function GithubSignIn({ inviteCode, redirectTo }: GithubSignInProps) {
+export function GithubSignIn({ inviteCode, redirectTo, oauthResumePath }: GithubSignInProps) {
   const [isLoading, setLoading] = useState(false);
 
   const handleSignIn = async () => {
     setLoading(true);
 
-    const callbackURL = buildAuthCallbackUrl({ inviteCode, redirectTo });
+    const callbackURL = oauthResumePath ?? buildAuthCallbackUrl({ inviteCode, redirectTo });
 
     await authClient.signIn.social({
       provider: 'github',

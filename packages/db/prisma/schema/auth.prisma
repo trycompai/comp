@@ -191,6 +191,181 @@ model Jwks {
   @@map("jwks")
 }
 
+// ── better-auth 1.7 OAuth provider tables (@better-auth/mcp 1.7) ────────────
+// The 1.6 tables above stay untouched so a 1.6 instance keeps working during a
+// rolling deploy; the 1.7 provider resolves these models through the `schema`
+// option in apps/api/src/auth/mcp-oauth-provider-options.ts.
+// Field names MUST match @better-auth/oauth-provider 1.7's schema
+// (node_modules/@better-auth/oauth-provider/dist/authorize-*.mjs, "src/schema.ts").
+model OauthClient {
+  id                              String    @id @default(dbgenerated("generate_prefixed_cuid('ocl'::text)"))
+  clientId                        String    @unique
+  clientSecret                    String?
+  clientDiscoveryId               String?
+  disabled                        Boolean   @default(false)
+  skipConsent                     Boolean?
+  enableEndSession                Boolean?
+  subjectType                     String?
+  scopes                          String[]  @default([])
+  clientCredentialsScopes         String[]  @default([])
+  userId                          String?
+  createdAt                       DateTime? @default(now())
+  updatedAt                       DateTime? @updatedAt
+  name                            String?
+  uri                             String?
+  icon                            String?
+  contacts                        String[]  @default([])
+  tos                             String?
+  policy                          String?
+  softwareId                      String?
+  softwareVersion                 String?
+  softwareStatement               String?
+  redirectUris                    String[]  @default([])
+  postLogoutRedirectUris          String[]  @default([])
+  backchannelLogoutUri            String?
+  backchannelLogoutSessionRequired Boolean?
+  tokenEndpointAuthMethod         String?
+  applicationType                 String?
+  jwks                            String?
+  jwksUri                         String?
+  grantTypes                      String[]  @default([])
+  responseTypes                   String[]  @default([])
+  requirePKCE                     Boolean?
+  dpopBoundAccessTokens           Boolean   @default(false)
+  referenceId                     String?
+  metadata                        Json?
+  // The 1.6 oauth_application row this client was copied from, if any.
+  legacySourceId                  String?
+
+  accessTokens  OauthAccessTokenV2[]
+  refreshTokens OauthRefreshToken[]
+  consents      OauthConsentV2[]
+  clientResources OauthClientResource[]
+
+  @@index([userId])
+  @@map("oauth_client")
+}
+
+model OauthResource {
+  id                          String    @id @default(dbgenerated("generate_prefixed_cuid('ors'::text)"))
+  identifier                  String    @unique
+  name                        String
+  accessTokenTtl              Int?
+  refreshTokenTtl             Int?
+  signingAlgorithm            String?
+  signingKeyId                String?
+  allowedScopes               String[]  @default([])
+  customClaims                Json?
+  dpopBoundAccessTokensRequired Boolean @default(false)
+  disabled                    Boolean   @default(false)
+  createdAt                   DateTime? @default(now())
+  updatedAt                   DateTime? @updatedAt
+  policyVersion               Int       @default(1)
+  metadata                    Json?
+
+  clientResources OauthClientResource[]
+
+  @@map("oauth_resource")
+}
+
+model OauthClientResource {
+  id         String    @id @default(dbgenerated("generate_prefixed_cuid('ocr'::text)"))
+  clientId   String
+  client     OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  resourceId String
+  resource   OauthResource @relation(fields: [resourceId], references: [identifier], onDelete: Cascade)
+  metadata   Json?
+  createdAt  DateTime? @default(now())
+
+  @@unique([clientId, resourceId])
+  @@index([clientId])
+  @@index([resourceId])
+  @@map("oauth_client_resource")
+}
+
+model OauthRefreshToken {
+  id                      String    @id @default(dbgenerated("generate_prefixed_cuid('ort'::text)"))
+  token                   String    @unique
+  clientId                String
+  client                  OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionId               String?
+  userId                  String
+  referenceId             String?
+  authorizationCodeId     String?
+  resources               String[]  @default([])
+  requestedUserInfoClaims String[]  @default([])
+  expiresAt               DateTime
+  createdAt               DateTime  @default(now())
+  revoked                 DateTime?
+  rotatedAt               DateTime?
+  rotationReplayResponse  String?
+  rotationReplayExpiresAt DateTime?
+  authTime                DateTime?
+  confirmation            Json?
+  scopes                  String[]  @default([])
+
+  accessTokens OauthAccessTokenV2[]
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@map("oauth_refresh_token")
+}
+
+model OauthAccessTokenV2 {
+  id                      String    @id @default(dbgenerated("generate_prefixed_cuid('oav'::text)"))
+  token                   String    @unique
+  clientId                String
+  client                  OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionId               String?
+  userId                  String?
+  referenceId             String?
+  authorizationCodeId     String?
+  resources               String[]  @default([])
+  requestedUserInfoClaims String[]  @default([])
+  refreshId               String?
+  refresh                 OauthRefreshToken? @relation(fields: [refreshId], references: [id])
+  expiresAt               DateTime
+  createdAt               DateTime  @default(now())
+  revoked                 DateTime?
+  confirmation            Json?
+  scopes                  String[]  @default([])
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@index([refreshId])
+  @@map("oauth_access_token_v2")
+}
+
+model OauthConsentV2 {
+  id                      String    @id @default(dbgenerated("generate_prefixed_cuid('ocn'::text)"))
+  clientId                String
+  client                  OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userId                  String?
+  referenceId             String?
+  resources               String[]  @default([])
+  requestedUserInfoClaims String[]  @default([])
+  scopes                  String[]  @default([])
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([clientId])
+  @@index([userId])
+  @@map("oauth_consent_v2")
+}
+
+// Single-use tombstone for private_key_jwt assertion jti values. The id is a
+// digest supplied by the provider, never generated here.
+model OauthClientAssertion {
+  id        String   @id
+  expiresAt DateTime
+
+  @@map("oauth_client_assertion")
+}
+
 model Member {
   id             String       @id @default(dbgenerated("generate_prefixed_cuid('mem'::text)"))
   organizationId String

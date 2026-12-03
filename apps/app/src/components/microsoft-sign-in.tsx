@@ -11,16 +11,18 @@ import { toast } from 'sonner';
 interface MicrosoftSignInProps {
   inviteCode?: string;
   redirectTo?: string;
+  /** API path that resumes a pending OAuth authorization after sign-in. */
+  oauthResumePath?: string;
 }
 
-export function MicrosoftSignIn({ inviteCode, redirectTo }: MicrosoftSignInProps) {
+export function MicrosoftSignIn({ inviteCode, redirectTo, oauthResumePath }: MicrosoftSignInProps) {
   const [isLoading, setLoading] = useState(false);
 
   const handleSignIn = async () => {
     setLoading(true);
 
     try {
-      const callbackURL = buildAuthCallbackUrl({ inviteCode, redirectTo });
+      const callbackURL = oauthResumePath ?? buildAuthCallbackUrl({ inviteCode, redirectTo });
 
       await authClient.signIn.social({
         provider: 'microsoft',

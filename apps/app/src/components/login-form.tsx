@@ -13,6 +13,12 @@ import { useState } from 'react';
 interface LoginFormProps {
   inviteCode?: string;
   redirectTo?: string;
+  /**
+   * API path that resumes a pending OAuth authorization after the user signs
+   * in. Set on the login page only when the hosted-MCP OAuth flow sent the
+   * user here.
+   */
+  oauthResumePath?: string;
   showGoogle: boolean;
   showGithub: boolean;
   showMicrosoft: boolean;
@@ -21,6 +27,7 @@ interface LoginFormProps {
 export function LoginForm({
   inviteCode,
   redirectTo,
+  oauthResumePath,
   showGoogle,
   showGithub,
   showMicrosoft,
@@ -56,12 +63,17 @@ export function LoginForm({
   }
 
   const preferredSignInOption = showGoogle ? (
-    <GoogleSignIn inviteCode={inviteCode} redirectTo={redirectTo} />
+    <GoogleSignIn
+      inviteCode={inviteCode}
+      redirectTo={redirectTo}
+      oauthResumePath={oauthResumePath}
+    />
   ) : (
     <MagicLinkSignIn
       key="preferred-magic"
       inviteCode={inviteCode}
       redirectTo={redirectTo}
+      oauthResumePath={oauthResumePath}
       onMagicLinkSubmit={handleMagicLinkSent}
     />
   );
@@ -73,18 +85,29 @@ export function LoginForm({
         key="secondary-magic"
         inviteCode={inviteCode}
         redirectTo={redirectTo}
+        oauthResumePath={oauthResumePath}
         onMagicLinkSubmit={handleMagicLinkSent}
       />,
     );
   }
   if (showMicrosoft) {
     moreOptionsList.push(
-      <MicrosoftSignIn key="microsoft" inviteCode={inviteCode} redirectTo={redirectTo} />,
+      <MicrosoftSignIn
+        key="microsoft"
+        inviteCode={inviteCode}
+        redirectTo={redirectTo}
+        oauthResumePath={oauthResumePath}
+      />,
     );
   }
   if (showGithub) {
     moreOptionsList.push(
-      <GithubSignIn key="github" inviteCode={inviteCode} redirectTo={redirectTo} />,
+      <GithubSignIn
+        key="github"
+        inviteCode={inviteCode}
+        redirectTo={redirectTo}
+        oauthResumePath={oauthResumePath}
+      />,
     );
   }
 

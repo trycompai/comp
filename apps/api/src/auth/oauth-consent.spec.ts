@@ -1,13 +1,23 @@
+const mockVerifyOAuthQueryParams = jest.fn();
+const mockOauthClientFindUnique = jest.fn();
 const mockVerificationFindFirst = jest.fn();
 const mockApplicationFindUnique = jest.fn();
 
+jest.mock('@better-auth/oauth-provider', () => ({
+  verifyOAuthQueryParams: (...args: unknown[]) =>
+    mockVerifyOAuthQueryParams(...args),
+}));
+
 jest.mock('@db', () => ({
   db: {
+    oauthClient: {
+      findUnique: (...args: unknown[]) => mockOauthClientFindUnique(...args),
+    },
     verification: {
-      findFirst: (...a: unknown[]) => mockVerificationFindFirst(...a),
+      findFirst: (...args: unknown[]) => mockVerificationFindFirst(...args),
     },
     oauthApplication: {
-      findUnique: (...a: unknown[]) => mockApplicationFindUnique(...a),
+      findUnique: (...args: unknown[]) => mockApplicationFindUnique(...args),
     },
   },
 }));
@@ -28,116 +38,157 @@ import { getPendingConsent, OAuthConsentQueryDto } from './oauth-consent';
 import { SessionOnlyGuard } from './session-only.guard';
 import { SKIP_ORG_CHECK_KEY } from './skip-org-check.decorator';
 
-const CODE = 'AbCdEf0123456789AbCdEf0123456789';
+const SECRET = 'test-secret';
+process.env.SECRET_KEY = SECRET;
+const QUERY =
+  'client_id=local-gram-client&redirect_uri=http%3A%2F%2Flocalhost%3A9876%2Fcallback&scope=openid+offline_access&exp=9999999999&sig=abc';
 
-function pendingRecord(overrides: Record<string, unknown> = {}) {
-  return {
-    value: JSON.stringify({
-      clientId: 'client_1',
-      redirectURI: 'https://client.example.com/callback',
-      scope: ['openid'],
-      userId: 'user_1',
-      requireConsent: true,
-      ...overrides,
-    }),
-    expiresAt: new Date(Date.now() + 60_000),
-  };
-}
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockVerifyOAuthQueryParams.mockResolvedValue(true);
+  mockOauthClientFindUnique.mockResolvedValue({
+    name: 'Comp AI MCP (Gram)',
+    disabled: false,
+    scopes: ['openid', 'profile', 'email', 'offline_access'],
+  });
+});
 
-describe('getPendingConsent', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockVerificationFindFirst.mockResolvedValue(pendingRecord());
-    mockApplicationFindUnique.mockResolvedValue({
-      name: 'Client App',
-      disabled: false,
+describe('getPendingConsent with a signed authorization query', () => {
+  it('returns the client, destination and requested scopes', async () => {
+    await expect(
+      getPendingConsent({ oauthQuery: QUERY, userId: 'usr_1', secret: SECRET }),
+    ).resolves.toEqual({
+      clientName: 'Comp AI MCP (Gram)',
+      redirectUri: 'http://localhost:9876/callback',
+      scopes: ['openid', 'offline_access'],
+    });
+
+    expect(mockVerifyOAuthQueryParams).toHaveBeenCalledWith(QUERY, SECRET);
+    expect(mockOauthClientFindUnique).toHaveBeenCalledWith({
+      where: { clientId: 'local-gram-client' },
+      select: { name: true, disabled: true, scopes: true },
     });
   });
 
-  it('returns the app name and destination for the owner', async () => {
-    await expect(
-      getPendingConsent({ consentCode: CODE, userId: 'user_1' }),
-    ).resolves.toEqual({
-      clientName: 'Client App',
-      redirectUri: 'https://client.example.com/callback',
+  it('falls back to the client scopes when the request named none', async () => {
+    const withoutScope =
+      'client_id=local-gram-client&redirect_uri=http%3A%2F%2Flocalhost%3A9876%2Fcallback&exp=1&sig=abc';
+
+    const consent = await getPendingConsent({
+      oauthQuery: withoutScope,
+      userId: 'usr_1',
+      secret: SECRET,
     });
-    expect(mockVerificationFindFirst).toHaveBeenCalledWith({
-      where: { identifier: CODE },
-      orderBy: { createdAt: 'desc' },
-      select: { value: true, expiresAt: true },
-    });
-    expect(mockApplicationFindUnique).toHaveBeenCalledWith({
-      where: { clientId: 'client_1' },
-      select: { name: true, disabled: true },
-    });
+
+    expect(consent.scopes).toEqual([
+      'openid',
+      'profile',
+      'email',
+      'offline_access',
+    ]);
   });
 
   it.each([
     [
-      'there is no pending record',
-      () => mockVerificationFindFirst.mockResolvedValue(null),
+      'the signature or expiry is invalid',
+      () => mockVerifyOAuthQueryParams.mockResolvedValue(false),
     ],
     [
-      'the record has expired',
-      () =>
-        mockVerificationFindFirst.mockResolvedValue({
-          ...pendingRecord(),
-          expiresAt: new Date(Date.now() - 1000),
-        }),
-    ],
-    [
-      'the record belongs to another user',
-      () =>
-        mockVerificationFindFirst.mockResolvedValue(
-          pendingRecord({ userId: 'user_2' }),
-        ),
-    ],
-    [
-      'the record is no longer waiting for approval',
-      () =>
-        mockVerificationFindFirst.mockResolvedValue(
-          pendingRecord({ requireConsent: false }),
-        ),
-    ],
-    [
-      'the record is not an authorization',
-      () =>
-        mockVerificationFindFirst.mockResolvedValue({
-          value: 'not json',
-          expiresAt: new Date(Date.now() + 60_000),
-        }),
-    ],
-    [
-      'the client no longer exists',
-      () => mockApplicationFindUnique.mockResolvedValue(null),
+      'the client is unknown',
+      () => mockOauthClientFindUnique.mockResolvedValue(null),
     ],
     [
       'the client is disabled',
       () =>
-        mockApplicationFindUnique.mockResolvedValue({
-          name: 'Client App',
+        mockOauthClientFindUnique.mockResolvedValue({
+          name: 'Comp AI MCP (Gram)',
           disabled: true,
+          scopes: [],
         }),
     ],
   ])('responds with a generic not found when %s', async (_label, arrange) => {
     arrange();
     await expect(
-      getPendingConsent({ consentCode: CODE, userId: 'user_1' }),
+      getPendingConsent({ oauthQuery: QUERY, userId: 'usr_1', secret: SECRET }),
+    ).rejects.toThrow(new NotFoundException());
+  });
+
+  it.each([
+    [
+      'client_id',
+      'redirect_uri=http%3A%2F%2Flocalhost%3A9876%2Fcallback&exp=1&sig=a',
+    ],
+    ['redirect_uri', 'client_id=local-gram-client&exp=1&sig=a'],
+  ])('responds with not found when %s is missing', async (_label, query) => {
+    await expect(
+      getPendingConsent({ oauthQuery: query, userId: 'usr_1', secret: SECRET }),
+    ).rejects.toThrow(new NotFoundException());
+  });
+
+  it('responds with not found when the API has no secret to verify with', async () => {
+    await expect(
+      getPendingConsent({ oauthQuery: QUERY, userId: 'usr_1', secret: '' }),
+    ).rejects.toThrow(new NotFoundException());
+    expect(mockVerifyOAuthQueryParams).not.toHaveBeenCalled();
+  });
+
+  it('responds with not found when no query and no consent code are given', async () => {
+    await expect(
+      getPendingConsent({ userId: 'usr_1', secret: SECRET }),
+    ).rejects.toThrow(new NotFoundException());
+  });
+});
+
+describe('getPendingConsent with the 1.6 consent code', () => {
+  const CODE = 'AbCdEf0123456789AbCdEf0123456789';
+
+  it('still resolves a 1.6 verification record', async () => {
+    mockVerificationFindFirst.mockResolvedValue({
+      value: JSON.stringify({
+        clientId: 'local-gram-client',
+        redirectURI: 'http://localhost:9876/callback',
+        userId: 'usr_1',
+        requireConsent: true,
+      }),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    mockApplicationFindUnique.mockResolvedValue({
+      name: 'Comp AI MCP (Gram)',
+      disabled: false,
+    });
+
+    await expect(
+      getPendingConsent({ consentCode: CODE, userId: 'usr_1' }),
+    ).resolves.toEqual({
+      clientName: 'Comp AI MCP (Gram)',
+      redirectUri: 'http://localhost:9876/callback',
+      scopes: [],
+    });
+  });
+
+  it('responds with not found when no 1.7 authorization created the code', async () => {
+    mockVerificationFindFirst.mockResolvedValue(null);
+
+    await expect(
+      getPendingConsent({ consentCode: CODE, userId: 'usr_1' }),
     ).rejects.toThrow(new NotFoundException());
   });
 });
 
 describe('OAuthConsentQueryDto', () => {
+  it('accepts a signed oauth_query', async () => {
+    const dto = plainToInstance(OAuthConsentQueryDto, { oauth_query: QUERY });
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
   it.each([
-    [CODE, 0],
-    ['short', 1],
-    ['has spaces in it but is long enough', 1],
-    [`${CODE}&x=1`, 1],
-  ])('validates %p', async (consentCode, expectedErrors) => {
-    const dto = plainToInstance(OAuthConsentQueryDto, {
-      consent_code: consentCode,
-    });
-    expect(await validate(dto)).toHaveLength(expectedErrors);
+    [{ oauth_query: 42 }],
+    [{ oauth_query: ['a', 'b'] }],
+    [{ consent_code: 'short' }],
+    [{ consent_code: `${'a'.repeat(16)}&x=1` }],
+  ])('rejects %p', async (query) => {
+    const dto = plainToInstance(OAuthConsentQueryDto, query);
+    expect((await validate(dto)).length).toBeGreaterThan(0);
   });
 });
 
@@ -154,18 +205,12 @@ describe('AuthController.getOAuthConsent', () => {
     expect(Reflect.getMetadata(SKIP_ORG_CHECK_KEY, handler)).toBe(true);
   });
 
-  it('looks up the pending authorization for the signed-in user', async () => {
-    mockVerificationFindFirst.mockResolvedValue(pendingRecord());
-    mockApplicationFindUnique.mockResolvedValue({
-      name: 'Client App',
-      disabled: false,
-    });
-
+  it('passes the signed query through for the signed-in user', async () => {
     await expect(
-      new AuthController().getOAuthConsent('user_1', { consent_code: CODE }),
-    ).resolves.toEqual({
-      clientName: 'Client App',
-      redirectUri: 'https://client.example.com/callback',
+      new AuthController().getOAuthConsent('usr_1', { oauth_query: QUERY }),
+    ).resolves.toMatchObject({
+      clientName: 'Comp AI MCP (Gram)',
+      scopes: ['openid', 'offline_access'],
     });
   });
 });

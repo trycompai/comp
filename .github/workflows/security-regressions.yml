@@ -54,6 +54,21 @@ jobs:
           src/auth/auth-context.decorator.spec.ts
           src/auth/membership-route-policy.spec.ts
           src/auth/mcp-oauth-hooks.spec.ts
+          src/auth/mcp-access-token.spec.ts
+          src/auth/mcp-refresh-adoption.spec.ts
+          src/auth/mcp-legacy-request.middleware.spec.ts
+          src/auth/mcp-compat-endpoints.spec.ts
+          src/auth/mcp-oauth-provider-options.spec.ts
+          src/auth/mcp-oauth-token-hook.spec.ts
+          src/auth/oauth-consent.spec.ts
+          src/auth/magic-link-compat.spec.ts
+          src/auth/microsoft-account-id.spec.ts
+          src/auth/provider-sign-in-policy.spec.ts
+          src/auth/provider-sign-in-policy.microsoft.spec.ts
+          src/auth/hybrid-auth.mcp-token.spec.ts
+          src/auth/hybrid-auth.mcp-token-org.spec.ts
+          src/auth/hybrid-auth.mcp-token-roles.spec.ts
+          src/auth/mcp-client-credentials.spec.ts
           src/auth/auth-server-origins.spec.ts
           src/auth/api-key.service.spec.ts
           src/people
@@ -74,6 +89,9 @@ jobs:
       - name: Deleting a member keeps its audit evidence
         working-directory: packages/db
         run: bun test src/member-delete-keeps-audit-evidence.test.ts
+      - name: The Microsoft oid alias migration keeps one account per user
+        working-directory: packages/db
+        run: bun test src/microsoft-account-oid-alias-migration.test.ts
       - name: App task authorization and batch regressions
         working-directory: apps/app
         run: >-
@@ -87,6 +105,12 @@ jobs:
           'src/app/(app)/[orgId]/tasks/[taskId]/automation/[automationId]/hooks'
           src/actions/trigger/heal-access-token.test.ts
           src/utils/auth.permissions.test.ts
+          'src/app/(public)/oauth/consent'
+          'src/app/(public)/auth'
+          src/utils/oauth-query.test.ts
+          src/utils/oauth-query.signature.test.ts
+          src/utils/oauth-query.magic-link.test.ts
+          src/components/sign-in-oauth-resume.test.tsx
       - name: Portal policy regressions
         working-directory: apps/portal
         run: >-
