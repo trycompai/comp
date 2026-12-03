@@ -18,7 +18,6 @@ import {
   multiSession,
   organization,
 } from 'better-auth/plugins';
-import { mcp } from '@better-auth/mcp';
 import { ac, allRoles } from '@trycompai/auth';
 import { createAuthMiddleware } from 'better-auth/api';
 import { Redis } from '@upstash/redis';
@@ -28,7 +27,7 @@ import {
 } from './auth-request-policy';
 import { TRUSTED_LINKING_PROVIDERS } from './account-linking-policy';
 import { mcpOAuthBeforeHook } from './mcp-oauth-hooks';
-import { buildMcpOAuthProviderOptions } from './mcp-oauth-provider-options';
+import { buildMcpOAuthPlugins } from './mcp-oauth-plugin';
 import { assertMembershipRouteAllowed } from './membership-route-policy';
 import { adoptLegacyMagicLink } from './magic-link-compat';
 import { mapMicrosoftProfileToUser } from './microsoft-email';
@@ -555,7 +554,7 @@ export const auth = betterAuth({
     // /api/auth/mcp/* paths are rewritten onto it in main.ts, and
     // HybridAuthGuard resolves access tokens from the database. See
     // ./mcp-oauth-provider-options.ts for every option and why.
-    mcp(buildMcpOAuthProviderOptions()),
+    ...buildMcpOAuthPlugins(),
   ],
   socialProviders,
   user: {
