@@ -31,13 +31,16 @@ import { db } from '@db';
  * WHY THIS DOES NOT REOPEN THE 1.7.7 ADVISORY
  * -------------------------------------------
  * GHSA-965c ("OAuth state can be used as a Magic Link") was reachable because a
- * value minted for one flow could be presented as a magic-link token. This hook
- * only acts on a lookup by SHA-256(token): with `storeToken: 'hashed'` the
- * identifier is a digest of the token that was just presented, so it cannot be a
- * value minted by another flow and replayed verbatim — an OAuth state is a signed
- * blob, and hash(state) is not state. The adoption also keeps the `type:
- * "magic-link"` discriminator the fix added, so the row still goes through 1.7's
- * strict parser, and it never replaces an existing 1.7 row.
+ * value minted for one flow could be presented as a magic-link token. Two
+ * properties keep this hook out of that: with `storeToken: 'hashed'` the lookup
+ * is by SHA-256 of the token the caller just presented, so the row can only be
+ * found by whoever already holds that token; and the other verification
+ * producers key their rows by values this digest cannot be — 1.6 stored OAuth
+ * state under a random 32-character identifier (encrypted in the cookie), MCP
+ * codes under their own random value, never under a hash of a caller-supplied
+ * token. The adoption also keeps the `type: "magic-link"` discriminator the fix
+ * added, so the row still goes through 1.7's strict parser, and it never
+ * replaces an existing 1.7 row.
  *
  * THE OTHER DIRECTION IS NOT POSSIBLE FROM HERE
  * ---------------------------------------------
@@ -88,7 +91,7 @@ export interface MagicLinkVerificationStore {
      */
     updateMany: (args: {
       where: { id: string; identifier: string };
-      data: { identifier: string; value?: string };
+      data: { identifier: string; value: string };
     }) => PromiseLike<{ count: number }>;
   };
 }
@@ -167,6 +170,11 @@ export async function adoptLegacyMagicLinkVerification({
 
   const value =
     legacy.value === undefined ? null : toCurrentMagicLinkValue(legacy.value);
+  // Only the exact 1.6 shape is adopted. Re-keying anything else would move a
+  // row written for another purpose into the magic-link namespace, and the
+  // strict parser would reject it anyway: leave it where it is.
+  if (value === null) return 'absent';
+
   // updateMany, not update: a verify request racing this one may have consumed
   // the row between the read above and here, and `update` would then throw
   // P2025 out of the before hook — a 500 where the caller should see the
@@ -174,10 +182,7 @@ export async function adoptLegacyMagicLinkVerification({
   // when the row is gone or already re-keyed.
   await database.verification.updateMany({
     where: { id: legacy.id, identifier: identifiers.legacy },
-    data: {
-      identifier: identifiers.current,
-      ...(value === null ? {} : { value }),
-    },
+    data: { identifier: identifiers.current, value },
   });
   return 'adopted';
 }

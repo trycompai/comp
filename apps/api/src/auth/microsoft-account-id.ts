@@ -30,22 +30,37 @@ const logger = new Logger('MicrosoftAccountId');
  * `getUserInfo`. 1.7's callback calls it at
  * `better-auth/dist/api/routes/callback.mjs:120`, before it derives the account
  * key (`:137`) and long before it looks the Account up (`:172`,
- * `handleOAuthUserInfo`). The profile it hands over is the id_token the token
- * exchange already verified against Microsoft's JWKS; nothing here decodes or
- * trusts an unverified token.
+ * `handleOAuthUserInfo`). The profile it hands over is the id token carried by
+ * the response to the code exchange with Microsoft's configured HTTPS token
+ * endpoint
+ * (`@better-auth/core/dist/oauth2/validate-authorization-code.mjs:50-70`,
+ * `social-providers/microsoft-entra-id.mjs:60-68,97-103`) — that is the normal
+ * redirect callback path, and it does not verify the token against JWKS. The
+ * JWKS verifier (`oauth2/verify-id-token.mjs:38-55`) is used for
+ * client-submitted direct id-token sign-in, not here. Either way the claims
+ * come from a response this server authenticated over TLS, never from the
+ * browser.
  *
  * CONCURRENCY WITHOUT A UNIQUE INDEX
  * ----------------------------------
- * `Account` has no unique index on (providerId, accountId), so two concurrent
- * adoptions could both read "no `oid` row" and both insert one — two rows behind
- * one key, which 1.7 then refuses to resolve. A bare `INSERT ... WHERE NOT
- * EXISTS` does not close that: under READ COMMITTED the `NOT EXISTS` check takes
- * no lock on the row that does not exist yet, so both statements pass it. Instead
- * the adopting transaction takes a row lock on the 1.6 `sub` row
- * (`SELECT ... FOR UPDATE`, see `withAccountRowLocked` below): every sign-in that
- * could insert this alias holds that same row, so they serialise, and the second
- * one re-reads and sees the first one's alias. The lock is on the row the adoption
- * copies from, so it cannot deadlock two adoptions against each other.
+ * `Account` has no unique index on (providerId, accountId), so two writers could
+ * both read "no `oid` row" and both insert one — two rows behind one key, which
+ * 1.7 then refuses to resolve. A bare `INSERT ... WHERE NOT EXISTS` does not
+ * close that: under READ COMMITTED the `NOT EXISTS` check takes no lock on the
+ * row that does not exist yet, so both statements pass it.
+ *
+ * There are two writers: this adopter, and the migration
+ * (packages/db/prisma/migrations/20261203000100_microsoft_account_oid_alias),
+ * whose snapshot can overlap the deploy that first runs this code. Both take
+ * the same transaction-scoped advisory lock before they check for the `oid` row
+ * (`pg_advisory_xact_lock`, a fixed key — see `MICROSOFT_OID_ALIAS_LOCK`), so
+ * the second writer's check always sees the first writer's row. The fixed key
+ * also serialises two `sub` rows that carry the same `oid`, which a row lock on
+ * one of them would not.
+ *
+ * The row lock on the 1.6 `sub` row (`SELECT ... FOR UPDATE`, see
+ * `withAccountRowLocked` below) stays: it serialises two adoptions of the same
+ * sign-in on their own row, and locks nothing when that row is absent.
  *
  * WHEN THE `oid` ROW IS SOMEBODY ELSE'S
  * -------------------------------------
@@ -105,9 +120,9 @@ export interface MicrosoftAccountTransaction {
 
 export interface MicrosoftAccountStore {
   /**
-   * Runs `run` inside one transaction, holding a row lock on the
-   * `(providerId, accountId)` row of the 1.6 key. See the concurrency note in
-   * the module comment.
+   * Runs `run` inside one transaction, holding the shared oid alias lock and a
+   * row lock on the `(providerId, accountId)` row of the 1.6 key. See the
+   * concurrency note in the module comment.
    */
   withAccountRowLocked: <T>(params: {
     providerId: string;
@@ -117,9 +132,19 @@ export interface MicrosoftAccountStore {
 }
 
 /**
- * The Prisma-backed store. `SELECT ... FOR UPDATE` is the lock. A row that is
- * absent locks nothing, which is correct here: with no `sub` row there is
- * nothing to copy and no insert can race.
+ * The transaction-scoped advisory lock every writer of the `oid` identity takes
+ * before it checks for the alias: this adopter and the oid alias migration. The
+ * key is fixed on purpose — the point is that they take turns — and the
+ * migration repeats the same expression verbatim.
+ */
+export const MICROSOFT_OID_ALIAS_LOCK =
+  `SELECT pg_advisory_xact_lock(hashtext('comp:microsoft-oid-alias'))`;
+
+/**
+ * The Prisma-backed store. `SELECT ... FOR UPDATE` is the row lock; the
+ * advisory lock above is what serialises this adopter against the migration.
+ * A row that is absent locks nothing, which is correct here: with no `sub` row
+ * there is nothing to copy and no insert can race.
  */
 export function prismaMicrosoftAccountStore(database: {
   $transaction: typeof db.$transaction;
@@ -127,6 +152,9 @@ export function prismaMicrosoftAccountStore(database: {
   return {
     withAccountRowLocked: ({ providerId, accountId, run }) =>
       database.$transaction(async (tx) => {
+        // Before the existence check, so a migration inserting the same `oid`
+        // at this moment either finished before the check or waits for us.
+        await tx.$queryRawUnsafe(MICROSOFT_OID_ALIAS_LOCK);
         await tx.$queryRaw`
           SELECT "id" FROM "Account"
           WHERE "providerId" = ${providerId} AND "accountId" = ${accountId}

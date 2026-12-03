@@ -17,6 +17,9 @@
 --   * it CREATES an alias row beside the 1.6 row and never updates or deletes
 --     one, because a 1.6 pod may still be serving and resolves the user by `sub`;
 --   * a second run inserts nothing;
+--   * it takes the same transaction-scoped advisory lock as the runtime adopter
+--     before it checks for an existing `oid` row, so this migration running
+--     beside a deploy cannot insert a duplicate alias (see the lock below);
 --   * a token that cannot be decoded is skipped (the runtime adoption in
 --     apps/api/src/auth/microsoft-account-id.ts covers those rows at sign-in);
 --   * an `oid` that any Account row already holds is skipped, never duplicated
@@ -44,6 +47,16 @@ EXCEPTION WHEN OTHERS THEN
     RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
+
+-- Serialise the `oid` identity against the runtime adopter in
+-- apps/api/src/auth/microsoft-account-id.ts. Both take this transaction-scoped
+-- advisory lock before they check for an existing `oid` row, so the snapshot
+-- check in the INSERT below cannot commit a duplicate beside a row the adopter
+-- inserts at the same moment — and the adopter cannot insert one beside this
+-- INSERT either. The key is fixed on purpose: every writer takes turns. This
+-- statement stands alone so the INSERT that follows takes its snapshot after
+-- the lock is granted, i.e. after the other writer committed.
+SELECT pg_advisory_xact_lock(hashtext('comp:microsoft-oid-alias'));
 
 WITH microsoft_claims AS (
     SELECT
@@ -85,6 +98,7 @@ unambiguous AS (
           AND other."userId" <> eligible."userId"
     )
 )
+
 INSERT INTO "Account" (
     "accountId",
     "providerId",

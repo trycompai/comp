@@ -37,6 +37,7 @@ describe('token requests on the 1.7 path', () => {
     expect(mockAdoptLegacyRefreshToken).toHaveBeenCalledWith({
       refreshToken: 'legacy-refresh',
       clientId: 'local-gram-client',
+      clientSecret: null,
     });
   });
 

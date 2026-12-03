@@ -66,6 +66,9 @@ jobs:
           src/auth/provider-sign-in-policy.spec.ts
           src/auth/provider-sign-in-policy.microsoft.spec.ts
           src/auth/hybrid-auth.mcp-token.spec.ts
+          src/auth/hybrid-auth.mcp-token-org.spec.ts
+          src/auth/hybrid-auth.mcp-token-roles.spec.ts
+          src/auth/mcp-client-credentials.spec.ts
           src/auth/auth-server-origins.spec.ts
           src/auth/api-key.service.spec.ts
           src/people
@@ -106,6 +109,7 @@ jobs:
           'src/app/(public)/auth'
           src/utils/oauth-query.test.ts
           src/utils/oauth-query.signature.test.ts
+          src/utils/oauth-query.magic-link.test.ts
           src/components/sign-in-oauth-resume.test.tsx
       - name: Portal policy regressions
         working-directory: apps/portal

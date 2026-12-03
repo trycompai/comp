@@ -39,9 +39,12 @@ export function getSignedOAuthQuery(searchParams: SearchParams): string | null {
  *
  * Used as the sign-in callbackURL on the login page: once the browser holds a
  * session, authorize either issues the code or redirects to the consent page.
- * Only the original authorize parameters are kept, and a satisfied `login`
- * prompt is dropped the same way the provider drops it when it resumes the
- * request itself.
+ * Only the original authorize parameters are kept, and the requirements a
+ * fresh sign-in has just satisfied — a `login` prompt and `max_age` — are
+ * dropped the same way the provider drops them when it resumes the request
+ * itself. Keeping `max_age` would fail the age test for the session the
+ * sign-in just created (a `max_age=0` request can never pass it) and send the
+ * browser back to /auth with the authorization lost.
  */
 export function buildOAuthResumePath(searchParams: SearchParams): string | null {
   if (!getSignedOAuthQuery(searchParams)) return null;
@@ -51,8 +54,35 @@ export function buildOAuthResumePath(searchParams: SearchParams): string | null 
   );
   const params = new URLSearchParams(query);
   removePromptValue(params, 'login');
+  params.delete('max_age');
   const resumeQuery = params.toString();
   return resumeQuery ? `${AUTHORIZE_PATH}?${resumeQuery}` : AUTHORIZE_PATH;
+}
+
+/**
+ * The magic-link `callbackURL` for a resume path.
+ *
+ * better-auth 1.7.7's magic-link verify parses its query and then runs
+ * `decodeURIComponent` over the whole callbackURL
+ * (dist/plugins/magic-link/index.mjs:136,162) — one extra decode that no other
+ * callback path does. It eats a layer of percent-encoding inside our query
+ * values: `state=a%2Bb%25c` arrives as `a b%c`, an escaped `&` in
+ * `redirect_uri` splits the authorize request, and the client rejects the
+ * changed state. Emitting every value with one extra layer leaves the resume
+ * path byte-identical after that decode. Only magic links get this; social
+ * callbacks are not re-decoded.
+ */
+export function toMagicLinkCallbackURL(resumePath: string): string {
+  const separator = resumePath.indexOf('?');
+  if (separator === -1) return resumePath;
+  const params = new URLSearchParams(resumePath.slice(separator + 1));
+  const query = [...params.entries()]
+    .map(
+      ([key, value]) =>
+        `${encodeURIComponent(key)}=${encodeURIComponent(encodeURIComponent(value))}`,
+    )
+    .join('&');
+  return `${resumePath.slice(0, separator)}?${query}`;
 }
 
 function serialize(searchParams: SearchParams, keep: (key: string) => boolean): string {

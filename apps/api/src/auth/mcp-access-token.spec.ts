@@ -51,6 +51,7 @@ function legacyRow(overrides: Record<string, unknown> = {}) {
     refreshToken: 'refresh-plaintext',
     refreshTokenExpiresAt: new Date(Date.now() + 7 * 86_400_000),
     createdAt: new Date('2026-12-03T00:00:00Z'),
+    updatedAt: new Date('2026-12-03T00:30:00Z'),
     application: { disabled: false },
     ...overrides,
   };
@@ -110,6 +111,8 @@ describe('resolveMcpAccessToken', () => {
       scopes: ['openid', 'offline_access'],
       legacyRefreshToken: null,
     });
+    // The 1.7 table has no updatedAt column; the row's last write is its insert.
+    expect(session?.updatedAt).toEqual(new Date('2026-12-03T00:00:00Z'));
   });
 
   it('falls back to the 1.6 row when the 1.7 table has none', async () => {
@@ -124,6 +127,7 @@ describe('resolveMcpAccessToken', () => {
       userId: 'usr_legacy',
       scopes: ['openid', 'profile', 'email', 'offline_access'],
       legacyRefreshToken: 'refresh-plaintext',
+      updatedAt: new Date('2026-12-03T00:30:00Z'),
     });
   });
 

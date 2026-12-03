@@ -17,6 +17,10 @@ import { GoogleSignIn } from './google-sign-in';
 import { MagicLinkSignIn } from './magic-link';
 
 const RESUME_PATH = '/api/auth/oauth2/authorize?client_id=client_1&sig=signature';
+const ESCAPED_RESUME_PATH =
+  '/api/auth/oauth2/authorize?client_id=client_1' +
+  '&redirect_uri=https%3A%2F%2Fclient.example.test%2Fcb%3Fx%3D1%26y%3D2' +
+  '&state=a%2Bb%25c';
 const APP_CALLBACK = `${window.location.origin}/`;
 
 const magicLinkRequest = () => mockMagicLink.mock.calls[0][0] as { callbackURL: string };
@@ -51,6 +55,27 @@ describe('sign-in components resume a pending OAuth authorization', () => {
     await submitMagicLink();
 
     expect(magicLinkRequest().callbackURL).toBe(APP_CALLBACK);
+  });
+
+  it('adds the one extra encoding layer the magic-link verify decodes', async () => {
+    // better-auth 1.7.7 decodeURIComponent()s the magic-link callbackURL after
+    // parsing it (magic-link/index.mjs:136,162); every other callback path does
+    // not. Without the extra layer the authorize parameters arrive changed.
+    render(<MagicLinkSignIn oauthResumePath={ESCAPED_RESUME_PATH} />);
+
+    await submitMagicLink();
+
+    const { callbackURL } = magicLinkRequest();
+    expect(decodeURIComponent(callbackURL)).toBe(ESCAPED_RESUME_PATH);
+  });
+
+  it('keeps the escaped social callback as it is', async () => {
+    render(<GoogleSignIn oauthResumePath={ESCAPED_RESUME_PATH} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+
+    await waitFor(() => expect(mockSocial).toHaveBeenCalledTimes(1));
+    expect(socialRequest().callbackURL).toBe(ESCAPED_RESUME_PATH);
   });
 
   it('returns a social sign-in to the authorize endpoint', async () => {

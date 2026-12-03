@@ -30,6 +30,11 @@ export interface McpAccessTokenSession {
   /** 1.6 kept the refresh token on the access-token row; 1.7 keeps only a hash. */
   legacyRefreshToken: string | null;
   createdAt: Date;
+  /**
+   * 1.6's get-session returned the row's `updatedAt`. The 1.7 table has no
+   * such column, so a 1.7 row reports its creation as its last write.
+   */
+  updatedAt: Date;
 }
 
 /** The bearer credential from a `Headers`, or null when there is none. */
@@ -110,6 +115,7 @@ export async function resolveMcpAccessToken({
           : null,
       legacyRefreshToken: null,
       createdAt: current.createdAt,
+      updatedAt: current.createdAt,
     };
   }
 
@@ -139,6 +145,7 @@ async function resolveLegacyMcpAccessToken({
       refreshToken: true,
       refreshTokenExpiresAt: true,
       createdAt: true,
+      updatedAt: true,
       application: { select: { disabled: true } },
     },
   });
@@ -156,5 +163,6 @@ async function resolveLegacyMcpAccessToken({
     refreshTokenExpiresAt: row.refreshTokenExpiresAt,
     legacyRefreshToken: row.refreshToken,
     createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }

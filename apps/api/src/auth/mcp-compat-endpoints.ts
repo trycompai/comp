@@ -100,10 +100,28 @@ async function handleCompatRequest({
     return;
   }
 
+  // 1.6 registered this as a GET-only endpoint; any other method was a 404/405
+  // there, not a session lookup.
+  if (req.method !== 'GET') {
+    res.setHeader('Allow', 'GET');
+    res.status(405).end();
+    return;
+  }
+
   const token = readBearerToken({ headers: new Headers(toNodeHeaders(req)) });
-  const session = token ? await resolveMcpAccessToken({ token }) : null;
+  if (!token) {
+    // 1.6 answered a request without a credential with `null` and a Bearer
+    // challenge (1.6.23 dist/plugins/mcp/index.mjs:683-704), which is how the
+    // MCP client learned to sign in again.
+    res.setHeader('WWW-Authenticate', 'Bearer');
+    res.status(200).json(null);
+    return;
+  }
+
+  const session = await resolveMcpAccessToken({ token });
   if (!session) {
-    res.status(401).json({ error: 'unauthorized' });
+    // An unknown or expired token is `null` with status 200, as in 1.6.
+    res.status(200).json(null);
     return;
   }
 
@@ -116,6 +134,7 @@ async function handleCompatRequest({
     userId: session.userId,
     scopes: session.scopes.join(' '),
     createdAt: session.createdAt.toISOString(),
+    updatedAt: session.updatedAt.toISOString(),
     id: session.id,
   });
 }

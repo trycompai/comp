@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildOAuthResumePath, getSearchParam, getSignedOAuthQuery } from './oauth-query';
+import {
+  buildOAuthResumePath,
+  getSearchParam,
+  getSignedOAuthQuery,
+  toMagicLinkCallbackURL,
+} from './oauth-query';
 
 const SIGNED_QUERY = {
   client_id: 'client_1',
@@ -64,8 +69,49 @@ describe('buildOAuthResumePath', () => {
     expect(new URLSearchParams(path?.split('?')[1] ?? '').has('prompt')).toBe(false);
   });
 
+  it('drops max_age, which the sign-in has just satisfied', () => {
+    // The provider refuses a session created by this sign-in when max_age is 0
+    // and sends the browser back to /auth, losing the authorization. It drops
+    // max_age itself after a fresh sign-in (utils-*.mjs:805-809,821-824).
+    const path = buildOAuthResumePath({ ...SIGNED_QUERY, max_age: '0' });
+
+    expect(new URLSearchParams(path?.split('?')[1] ?? '').has('max_age')).toBe(false);
+  });
+
   it('returns null when the page was not opened by the provider', () => {
     expect(buildOAuthResumePath({ client_id: 'client_1' })).toBeNull();
+  });
+});
+
+describe('toMagicLinkCallbackURL', () => {
+  const PARAMS = {
+    ...SIGNED_QUERY,
+    redirect_uri: 'https://client.example.test/cb?x=1&y=2',
+    state: 'a+b%c&d=e',
+  };
+
+  it('is the resume path once the magic-link plugin has decoded it again', () => {
+    const resumePath = buildOAuthResumePath(PARAMS);
+    if (resumePath === null) throw new Error('the signed query should resume');
+
+    // better-auth 1.7.7 parses the query, then decodeURIComponent()s the whole
+    // callbackURL (magic-link/index.mjs:136,162) and parses it as a URL.
+    const intended = new URL(resumePath, 'https://api.example.test');
+    const actual = new URL(
+      decodeURIComponent(toMagicLinkCallbackURL(resumePath)),
+      'https://api.example.test',
+    );
+
+    expect(actual.pathname).toBe('/api/auth/oauth2/authorize');
+    expect(actual.searchParams.get('state')).toBe('a+b%c&d=e');
+    expect([...actual.searchParams.keys()]).toEqual([...intended.searchParams.keys()]);
+    expect(actual.searchParams.toString()).toBe(intended.searchParams.toString());
+  });
+
+  it('leaves a path without a query alone', () => {
+    expect(toMagicLinkCallbackURL('/api/auth/oauth2/authorize')).toBe(
+      '/api/auth/oauth2/authorize',
+    );
   });
 });
 

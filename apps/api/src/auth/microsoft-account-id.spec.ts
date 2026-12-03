@@ -1,9 +1,14 @@
 // The adopter's default store is Prisma-backed; the specs inject a fake, and
-// importing the real client would open a connection.
-jest.mock('@db', () => ({ db: {} }));
+// importing the real client would open a connection. The transaction body runs
+// against the fake below so the lock order can be asserted.
+const mockTransaction = jest.fn();
+jest.mock('@db', () => ({
+  db: { $transaction: (...args: unknown[]) => mockTransaction(...args) },
+}));
 
 import {
   MICROSOFT_ACCOUNT_COPY_SELECT,
+  MICROSOFT_OID_ALIAS_LOCK,
   MicrosoftAccountIdConflictError,
   adoptMicrosoftAccountId,
 } from './microsoft-account-id';
@@ -195,6 +200,46 @@ describe('adoptMicrosoftAccountId', () => {
       }),
     ).resolves.toBe('none');
     expect(locks).toEqual([]);
+  });
+});
+
+describe('prismaMicrosoftAccountStore', () => {
+  beforeEach(() => {
+    mockTransaction.mockReset();
+  });
+
+  it('takes the shared oid lock before it looks for the alias', async () => {
+    const order: string[] = [];
+    const tx = {
+      $queryRawUnsafe: async (query: string) => {
+        order.push(query === MICROSOFT_OID_ALIAS_LOCK ? 'oid-lock' : 'other');
+        return [];
+      },
+      $queryRaw: async () => {
+        order.push('sub-row-lock');
+        return [];
+      },
+      account: {
+        findFirst: async () => {
+          order.push('find');
+          return null;
+        },
+        create: async () => {
+          order.push('create');
+          return {};
+        },
+      },
+    };
+    mockTransaction.mockImplementation(
+      async (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+    );
+
+    // No sub row and no oid row: the adopter's two reads and nothing else.
+    await adoptMicrosoftAccountId({ providerId: 'microsoft', profile: PROFILE });
+
+    expect(order).toContain('oid-lock');
+    expect(order.indexOf('oid-lock')).toBeLessThan(order.indexOf('find'));
+    expect(order.indexOf('sub-row-lock')).toBeLessThan(order.indexOf('find'));
   });
 });
 

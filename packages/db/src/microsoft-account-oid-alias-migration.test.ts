@@ -1,6 +1,13 @@
 import { SQL } from 'bun';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { join } from 'node:path';
+import {
+  MIGRATION_PATH,
+  SCHEMA_STATEMENTS,
+  SEED,
+  STORED_AT,
+  idToken,
+  type AccountRow,
+} from './microsoft-account-oid-alias.fixtures';
 
 /**
  * Runs the Microsoft `oid` alias migration against its own scratch schema in
@@ -9,157 +16,15 @@ import { join } from 'node:path';
  * an undecodable token, an already-aliased row, an `oid` owned by another user,
  * and a token whose `sub` names a different account. It also runs the file
  * twice, because a migration that cannot be re-run is a migration that cannot
- * be retried.
+ * be retried, and once beside a live runtime adoption, because the two writers
+ * share one advisory lock.
  *
  * The schema here is the `Account` table as the init migration creates it: the
  * fixture only needs the columns the migration reads and writes.
  */
 
-const MIGRATION_PATH = join(
-  import.meta.dir,
-  '../prisma/migrations/20261203000100_microsoft_account_oid_alias/migration.sql',
-);
-
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL must point at a Postgres database');
-
-const STORED_AT = '2026-01-01 00:00:00';
-
-const SCHEMA_STATEMENTS = [
-  `CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA public`,
-  `CREATE OR REPLACE FUNCTION generate_prefixed_cuid(prefix text)
-   RETURNS text AS $$
-   BEGIN
-     RETURN prefix || '_' || LOWER(TO_HEX(EXTRACT(EPOCH FROM NOW())::BIGINT))
-       || encode(gen_random_bytes(8), 'hex');
-   END;
-   $$ LANGUAGE plpgsql`,
-  `CREATE TABLE "User" (
-     "id" TEXT NOT NULL,
-     "name" TEXT NOT NULL,
-     "email" TEXT NOT NULL,
-     "emailVerified" BOOLEAN NOT NULL DEFAULT false,
-     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT NOW(),
-     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT NOW(),
-     CONSTRAINT "User_pkey" PRIMARY KEY ("id")
-   )`,
-  `CREATE TABLE "Account" (
-     "id" TEXT NOT NULL DEFAULT generate_prefixed_cuid('acc'::text),
-     "accountId" TEXT NOT NULL,
-     "providerId" TEXT NOT NULL,
-     "userId" TEXT NOT NULL,
-     "accessToken" TEXT,
-     "refreshToken" TEXT,
-     "idToken" TEXT,
-     "accessTokenExpiresAt" TIMESTAMP(3),
-     "refreshTokenExpiresAt" TIMESTAMP(3),
-     "scope" TEXT,
-     "password" TEXT,
-     "createdAt" TIMESTAMP(3) NOT NULL,
-     "updatedAt" TIMESTAMP(3) NOT NULL,
-     CONSTRAINT "Account_pkey" PRIMARY KEY ("id"),
-     CONSTRAINT "Account_userId_fkey" FOREIGN KEY ("userId")
-       REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
-   )`,
-];
-
-interface SeededAccount {
-  accountId: string;
-  providerId: string;
-  userId: string;
-  idToken: string | null;
-  accessToken?: string;
-  refreshToken?: string;
-  scope?: string;
-}
-
-interface AccountRow {
-  accountId: string;
-  providerId: string;
-  userId: string;
-  accessToken: string | null;
-  refreshToken: string | null;
-  idToken: string | null;
-  scope: string | null;
-  password: string | null;
-  accessTokenExpiresAt: Date | null;
-  refreshTokenExpiresAt: Date | null;
-}
-
-function idToken(claims: Record<string, unknown>): string {
-  const encode = (value: unknown) =>
-    Buffer.from(JSON.stringify(value)).toString('base64url');
-  return `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode(claims)}.signature`;
-}
-
-/** What a 1.6 sign-in left behind. */
-const SEED: SeededAccount[] = [
-  {
-    // A: the normal row — the token names this row's `sub` and carries an `oid`.
-    accountId: 'sub-alice',
-    providerId: 'microsoft',
-    userId: 'usr_alice',
-    idToken: idToken({ sub: 'sub-alice', oid: 'oid-alice', tid: 'tenant-1' }),
-    accessToken: 'alice-access-token',
-    refreshToken: 'alice-refresh-token',
-    scope: 'openid profile email',
-  },
-  {
-    // B: no id token — nothing to read, skipped.
-    accountId: 'sub-bob',
-    providerId: 'microsoft',
-    userId: 'usr_bob',
-    idToken: null,
-  },
-  {
-    // C: an undecodable token — skipped, and the migration does not abort.
-    accountId: 'sub-carol',
-    providerId: 'microsoft',
-    userId: 'usr_carol',
-    idToken: 'not-a-jwt-at-all',
-  },
-  {
-    // D: already aliased. The `oid` row exists for the same user.
-    accountId: 'sub-dan',
-    providerId: 'microsoft',
-    userId: 'usr_dan',
-    idToken: idToken({ sub: 'sub-dan', oid: 'oid-dan' }),
-  },
-  {
-    accountId: 'oid-dan',
-    providerId: 'microsoft',
-    userId: 'usr_dan',
-    idToken: null,
-  },
-  {
-    // E: the `oid` already belongs to a DIFFERENT user. Never merge, never
-    // duplicate.
-    accountId: 'sub-erin',
-    providerId: 'microsoft',
-    userId: 'usr_erin',
-    idToken: idToken({ sub: 'sub-erin', oid: 'oid-frank' }),
-  },
-  {
-    accountId: 'oid-frank',
-    providerId: 'microsoft',
-    userId: 'usr_frank',
-    idToken: null,
-  },
-  {
-    // F: the token's `sub` names a different account — not this row's token.
-    accountId: 'sub-gina',
-    providerId: 'microsoft',
-    userId: 'usr_gina',
-    idToken: idToken({ sub: 'sub-somebody-else', oid: 'oid-gina' }),
-  },
-  {
-    // G: another provider's row is out of scope even with both claims.
-    accountId: 'google-sub-hank',
-    providerId: 'google',
-    userId: 'usr_hank',
-    idToken: idToken({ sub: 'google-sub-hank', oid: 'oid-hank' }),
-  },
-];
 
 describe('20261203000100_microsoft_account_oid_alias', () => {
   const schema = `microsoft_alias_test_${Date.now()}_${Math.floor(
@@ -261,4 +126,120 @@ describe('20261203000100_microsoft_account_oid_alias', () => {
 
     expect(await accounts()).toEqual(before);
   });
+
+  it('serialises the migration against a runtime adoption at the same moment', async () => {
+    // The adopter's steps, in SQL: take the shared lock, check for the `oid`
+    // row, then insert it. The migration runs in another connection while that
+    // transaction is open, so it can only proceed once it commits — the
+    // interleaving the migration's snapshot NOT EXISTS alone does not cover
+    // (apps/api/src/auth/microsoft-account-id.ts).
+    await sql.unsafe(
+      `INSERT INTO "Account" ("accountId", "providerId", "userId", "idToken",
+         "createdAt", "updatedAt")
+       VALUES ('sub-race', 'microsoft', 'usr_alice', $1, $2::timestamp, $2::timestamp)`,
+      [idToken({ sub: 'sub-race', oid: 'oid-race' }), STORED_AT],
+    );
+
+    const client = new SQL({ url: databaseUrl, max: 2 });
+    const runtime = await client.reserve();
+    const migrator = await client.reserve();
+    try {
+      await runtime.unsafe(`SET search_path TO "${schema}", public`);
+      await migrator.unsafe(`SET search_path TO "${schema}", public`);
+
+      // The adopter's steps: the shared lock, its existence check, its insert.
+      await runtime.unsafe('BEGIN');
+      await runtime.unsafe(
+        `SELECT pg_advisory_xact_lock(hashtext('comp:microsoft-oid-alias'))`,
+      );
+      const found = (await runtime.unsafe(
+        `SELECT 1 FROM "Account"
+         WHERE "providerId" = 'microsoft' AND "accountId" = 'oid-race'`,
+      )) as unknown[];
+      expect(found).toHaveLength(0);
+
+      const migration = (async () => {
+        for (const statement of splitStatements(await Bun.file(MIGRATION_PATH).text())) {
+          await migrator.unsafe(statement);
+        }
+      })();
+      await waitUntilMigrationBlocks(runtime);
+
+      await runtime.unsafe(
+        `INSERT INTO "Account" ("accountId", "providerId", "userId", "idToken",
+           "createdAt", "updatedAt")
+         SELECT 'oid-race', 'microsoft', 'usr_alice', $1,
+           $2::timestamp, $2::timestamp
+         WHERE NOT EXISTS (
+           SELECT 1 FROM "Account"
+           WHERE "providerId" = 'microsoft' AND "accountId" = 'oid-race')`,
+        [idToken({ sub: 'sub-race', oid: 'oid-race' }), STORED_AT],
+      );
+      await runtime.unsafe('COMMIT');
+      await migration;
+
+      expect(
+        await sql.unsafe(
+          `SELECT "userId" FROM "${schema}"."Account" WHERE "accountId" = 'oid-race'`,
+        ),
+      ).toEqual([{ userId: 'usr_alice' }]);
+    } finally {
+      await Promise.allSettled([runtime.release(), migrator.release()]);
+      await client.close();
+    }
+  });
 });
+
+/**
+ * Splits the migration into its statements so a test can run them one at a
+ * time: Bun's SQL client defers a multi-statement send until every other
+ * client's transaction has ended, which would hide the block this test is
+ * about. Handles the dollar-quoted function body and `--` comments.
+ */
+function splitStatements(text: string): string[] {
+  const statements: string[] = [];
+  let current = '';
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    if (text.startsWith('$$', index)) {
+      quoted = !quoted;
+      current += '$$';
+      index += 1;
+      continue;
+    }
+    if (!quoted && text.startsWith('--', index)) {
+      while (index < text.length && text[index] !== '\n') index += 1;
+      current += '\n';
+      continue;
+    }
+    if (!quoted && text[index] === ';') {
+      statements.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += text[index];
+  }
+  statements.push(current.trim());
+  return statements.filter((statement) => statement.length > 0);
+}
+
+/**
+ * Waits until another backend of this database is blocked on an advisory lock,
+ * i.e. the migration really is racing the open transaction rather than having
+ * finished before it.
+ */
+async function waitUntilMigrationBlocks(
+  executor: { unsafe: (query: string) => Promise<unknown> },
+): Promise<void> {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    const [{ waiting }] = (await executor.unsafe(
+      `SELECT count(*)::int AS waiting FROM pg_locks
+       WHERE locktype = 'advisory' AND NOT granted
+         AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+    )) as { waiting: number }[];
+    if (waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('the migration never blocked on the oid alias lock');
+}

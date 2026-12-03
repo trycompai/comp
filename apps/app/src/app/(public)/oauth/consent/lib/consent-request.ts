@@ -16,9 +16,13 @@ export type ConsentRequest =
  */
 export function readConsentRequest(searchParams: SearchParams): ConsentRequest | null {
   const signedQuery = getSignedOAuthQuery(searchParams);
+  // A `sig` field means the page was opened as a signed handoff even when it
+  // does not parse (empty, repeated), so a consent code beside it is still an
+  // ambiguous pair and neither handle is authoritative.
+  const carriesSignedHandle = searchParams.sig !== undefined;
   const carriesConsentCode = searchParams.consent_code !== undefined;
 
-  if (signedQuery && carriesConsentCode) return null;
+  if (carriesSignedHandle && carriesConsentCode) return null;
   if (signedQuery) return { kind: 'signed', oauthQuery: signedQuery };
 
   const consentCode = getSearchParam(searchParams, 'consent_code');

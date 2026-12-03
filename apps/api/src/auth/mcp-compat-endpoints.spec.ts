@@ -121,6 +121,7 @@ describe('mcpCompatEndpoints', () => {
       refreshTokenExpiresAt: new Date('2026-12-10T00:00:00Z'),
       legacyRefreshToken: null,
       createdAt: new Date('2026-12-03T00:00:00Z'),
+      updatedAt: new Date('2026-12-03T00:00:00Z'),
     });
     const res = fakeResponse();
 
@@ -141,8 +142,35 @@ describe('mcpCompatEndpoints', () => {
       userId: 'usr_1',
       scopes: 'openid offline_access',
       createdAt: '2026-12-03T00:00:00.000Z',
+      updatedAt: '2026-12-03T00:00:00.000Z',
       id: 'oav_1',
     });
+  });
+
+  it('reports the row’s own last write as updatedAt (1.6 field)', async () => {
+    mockReadBearerToken.mockReturnValue('at_1');
+    mockResolveMcpAccessToken.mockResolvedValue({
+      id: 'oat_1',
+      userId: 'usr_1',
+      clientId: 'client_1',
+      scopes: ['openid'],
+      accessTokenExpiresAt: new Date('2026-12-03T01:00:00Z'),
+      refreshTokenExpiresAt: null,
+      legacyRefreshToken: 'rt_plaintext',
+      createdAt: new Date('2026-12-03T00:00:00Z'),
+      updatedAt: new Date('2026-12-03T00:30:00Z'),
+    });
+    const res = fakeResponse();
+
+    await run(
+      fakeRequest({ path: '/api/auth/mcp/get-session' }),
+      res,
+      jest.fn(),
+    );
+
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ updatedAt: '2026-12-03T00:30:00.000Z' }),
+    );
   });
 
   it('reflects a 1.6 refresh token on the get-session body', async () => {
@@ -156,6 +184,7 @@ describe('mcpCompatEndpoints', () => {
       refreshTokenExpiresAt: null,
       legacyRefreshToken: 'rt_plaintext',
       createdAt: new Date('2026-12-03T00:00:00Z'),
+      updatedAt: new Date('2026-12-03T00:00:00Z'),
     });
     const res = fakeResponse();
 
@@ -170,7 +199,22 @@ describe('mcpCompatEndpoints', () => {
     );
   });
 
-  it('answers 401 for an unknown token', async () => {
+  it('answers 200 null for an unknown token, as 1.6 did', async () => {
+    mockReadBearerToken.mockReturnValue('at_unknown');
+    mockResolveMcpAccessToken.mockResolvedValue(null);
+    const res = fakeResponse();
+
+    await run(
+      fakeRequest({ path: '/api/auth/mcp/get-session' }),
+      res,
+      jest.fn(),
+    );
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith(null);
+  });
+
+  it('answers 200 null with a Bearer challenge when no token is sent', async () => {
     mockReadBearerToken.mockReturnValue(null);
     const res = fakeResponse();
 
@@ -180,7 +224,25 @@ describe('mcpCompatEndpoints', () => {
       jest.fn(),
     );
 
-    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.setHeader).toHaveBeenCalledWith('WWW-Authenticate', 'Bearer');
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith(null);
+    expect(mockResolveMcpAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('answers 405 to a non-GET get-session request (1.6 was GET only)', async () => {
+    mockReadBearerToken.mockReturnValue('at_1');
+    const res = fakeResponse();
+
+    await run(
+      fakeRequest({ method: 'POST', path: '/api/auth/mcp/get-session' }),
+      res,
+      jest.fn(),
+    );
+
+    expect(res.setHeader).toHaveBeenCalledWith('Allow', 'GET');
+    expect(res.status).toHaveBeenCalledWith(405);
+    expect(mockResolveMcpAccessToken).not.toHaveBeenCalled();
   });
 
   it('passes every other path to the next handler', async () => {

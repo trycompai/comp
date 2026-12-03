@@ -184,6 +184,14 @@ ALTER TABLE "oauth_consent_v2" ADD CONSTRAINT "oauth_consent_v2_clientId_fkey" F
 -- re-typed and no boot-time write is needed. New secrets are encrypted with
 -- SECRET_KEY by that same module.
 --
+-- Public clients: 1.6 stored `type='public'` with an EMPTY secret, not NULL
+-- (1.6.23 dist/plugins/mcp/index.mjs:630-643) and waived the secret check for
+-- that type (`:416-431`). Such a client is copied with no secret and
+-- `token_endpoint_auth_method='none'`, which is the 1.7 shape for a public
+-- client. Treating only NULL as public would make it a confidential client
+-- with an empty secret, which the 1.7 provider refuses to authenticate
+-- (dist/utils-D6Hp4Qd_.mjs:645-654).
+--
 -- tokenEndpointAuthMethod: 1.6 accepted both client_secret_basic and
 -- client_secret_post for a client with a secret. 1.7 accepts exactly one, so
 -- the copy names basic and the API's compat middleware moves a body-supplied
@@ -205,6 +213,10 @@ EXCEPTION WHEN others THEN
 END;
 $$;
 
+-- SQL replay of this file is not idempotent, and is not required to be:
+-- Prisma's migration ledger applies each migration once, the same guarantee
+-- every other migration in this repository relies on. The final SELECT is
+-- repeat-safe on its own, so re-running the client copy inserts nothing twice.
 INSERT INTO "oauth_client" (
     "id",
     "clientId",
@@ -229,7 +241,9 @@ SELECT
     generate_prefixed_cuid('ocl'::text),
     application."clientId",
     CASE
-        WHEN application."clientSecret" IS NULL THEN NULL
+        WHEN application."type" = 'public'
+            OR application."clientSecret" IS NULL
+            OR application."clientSecret" = '' THEN NULL
         ELSE 'legacy-plain:' || application."clientSecret"
     END,
     application."name",
@@ -243,7 +257,9 @@ SELECT
     ARRAY['authorization_code', 'refresh_token'],
     ARRAY['code'],
     CASE
-        WHEN application."clientSecret" IS NULL THEN 'none'
+        WHEN application."type" = 'public'
+            OR application."clientSecret" IS NULL
+            OR application."clientSecret" = '' THEN 'none'
         ELSE 'client_secret_basic'
     END,
     false,

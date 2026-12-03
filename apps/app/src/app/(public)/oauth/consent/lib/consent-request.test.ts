@@ -33,7 +33,18 @@ describe('readConsentRequest', () => {
   });
 
   it.each([
+    ['an empty signature', { consent_code: 'code_1', sig: '' }],
+    ['a repeated signature', { consent_code: 'code_1', sig: ['a', 'b'] }],
+  ])('counts %s as a supplied signed handle', (_label, searchParams) => {
+    // A malformed signature still means the page was opened as a signed
+    // handoff, so a consent code alongside it is ambiguous, never authoritative.
+    expect(readConsentRequest(searchParams)).toBeNull();
+  });
+
+  it.each([
     ['no handle', { client_id: 'client_1' }],
+    ['an empty signature and no code', { sig: '' }],
+    ['a repeated signature and no code', { sig: ['a', 'b'] }],
     ['a repeated consent code', { consent_code: ['a', 'b'] }],
     ['an empty consent code', { consent_code: '' }],
   ])('refuses %s', (_label, searchParams) => {

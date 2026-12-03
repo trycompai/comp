@@ -138,16 +138,40 @@ describe('adoptLegacyMagicLinkVerification', () => {
     });
   });
 
-  it('leaves an unparseable value untouched rather than inventing a user', async () => {
+  it('leaves a value that is not the 1.6 shape alone, rather than inventing a user', async () => {
     findFirst
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ id: 'ver_1', value: 'not json' });
     updateMany.mockResolvedValue({ count: 1 });
 
-    await adoptLegacyMagicLinkVerification({ token: TOKEN });
+    await expect(
+      adoptLegacyMagicLinkVerification({ token: TOKEN }),
+    ).resolves.toBe('absent');
 
-    const [{ data }] = updateMany.mock.calls[0] as [{ data: object }];
-    expect(Object.keys(data)).toEqual(['identifier']);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['invalid JSON', 'not json'],
+    [
+      'an already-typed 1.7 value',
+      JSON.stringify({ type: 'magic-link', email: 'worker@acme.test' }),
+    ],
+    [
+      'a value 1.6 never wrote',
+      JSON.stringify({ email: 'worker@acme.test', callbackURL: '/x' }),
+    ],
+  ])('writes nothing for %s', async (_label, value) => {
+    // Another purpose's row must not be moved into the magic-link namespace.
+    findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'ver_1', value });
+
+    await expect(
+      adoptLegacyMagicLinkVerification({ token: TOKEN }),
+    ).resolves.toBe('absent');
+
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it('leaves a 1.7 row alone', async () => {
