@@ -10,15 +10,17 @@ import { useState } from 'react';
 interface GoogleSignInProps {
   inviteCode?: string;
   redirectTo?: string;
+  /** API path that resumes a pending OAuth authorization after sign-in. */
+  oauthResumePath?: string;
 }
 
-export function GoogleSignIn({ inviteCode, redirectTo }: GoogleSignInProps) {
+export function GoogleSignIn({ inviteCode, redirectTo, oauthResumePath }: GoogleSignInProps) {
   const [isLoading, setLoading] = useState(false);
 
   const handleSignIn = async () => {
     setLoading(true);
 
-    const callbackURL = buildAuthCallbackUrl({ inviteCode, redirectTo });
+    const callbackURL = oauthResumePath ?? buildAuthCallbackUrl({ inviteCode, redirectTo });
 
     await authClient.signIn.social({
       provider: 'google',

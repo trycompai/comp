@@ -12,6 +12,7 @@ import { db } from '@db';
 import { ApiKeyService } from './api-key.service';
 import { hasAppAccess } from './app-access';
 import { auth } from './auth.server';
+import { readBearerToken, resolveMcpAccessToken } from './mcp-access-token';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { SKIP_ORG_CHECK_KEY } from './skip-org-check.decorator';
 import { resolveServiceByToken } from './service-token.config';
@@ -300,7 +301,13 @@ export class HybridAuthGuard implements CanActivate {
     request: AuthenticatedRequest,
     headers: Headers,
   ): Promise<boolean> {
-    const token = await auth.api.getMcpSession({ headers }).catch(() => null);
+    // 1.7 has no `auth.api.getMcpSession`; the token row is resolved here, from
+    // the 1.7 table and, failing that, from the 1.6 one. See
+    // ./mcp-access-token.ts.
+    const bearerToken = readBearerToken({ headers });
+    const token = bearerToken
+      ? await resolveMcpAccessToken({ token: bearerToken })
+      : null;
     if (!token?.userId) {
       return false;
     }

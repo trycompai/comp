@@ -3,10 +3,22 @@
 import { apiClient } from '@/lib/api-client';
 import { Alert, Button, Heading, Text } from '@trycompai/design-system';
 import { useState } from 'react';
+import type { ConsentRequest } from '../lib/consent-request';
 
 export interface PendingConsent {
   clientName: string;
   redirectUri: string;
+  scopes?: string[];
+}
+
+/**
+ * Consent endpoint response: 1.7 answers `{ redirect: true, url }`, 1.6
+ * answered `{ redirectURI }`.
+ */
+interface ConsentDecision {
+  redirect?: boolean;
+  url?: string;
+  redirectURI?: string;
 }
 
 const BLOCKED_PROTOCOLS = ['javascript:', 'data:', 'vbscript:'];
@@ -30,10 +42,10 @@ function getDestination(uri: string): string {
 }
 
 export function ConsentForm({
-  consentCode,
+  request,
   consent,
 }: {
-  consentCode: string;
+  request: ConsentRequest;
   consent: PendingConsent;
 }) {
   const [pending, setPending] = useState<'allow' | 'deny' | null>(null);
@@ -42,11 +54,12 @@ export function ConsentForm({
   const handleDecision = async (accept: boolean) => {
     setFailed(false);
     setPending(accept ? 'allow' : 'deny');
-    const response = await apiClient.post<{ redirectURI?: string }>('/api/auth/oauth2/consent', {
-      accept,
-      consent_code: consentCode,
-    });
-    const target = getRedirectTarget(response.data?.redirectURI);
+    const body =
+      request.kind === 'signed'
+        ? { accept, oauth_query: request.oauthQuery }
+        : { accept, consent_code: request.consentCode };
+    const { data } = await apiClient.post<ConsentDecision>('/api/auth/oauth2/consent', body);
+    const target = getRedirectTarget(data?.url ?? data?.redirectURI);
     if (!target) {
       setPending(null);
       setFailed(true);

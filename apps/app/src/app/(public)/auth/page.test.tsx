@@ -1,5 +1,7 @@
 import { vi } from 'vitest';
 
+const mockLoginForm = vi.hoisted(() => vi.fn());
+
 // Mock the auth module before importing the page so getSession is controllable.
 vi.mock('@/utils/auth', async () => {
   const { mockAuth } = await import('@/test-utils/mocks/auth');
@@ -11,15 +13,49 @@ vi.mock('@/utils/auth', async () => {
 vi.mock('@/env.mjs', () => ({ env: {} }));
 
 // Avoid pulling the client sign-in component graph (authClient, lucide, etc.)
-// into the test; the redirect paths return before rendering the form.
-vi.mock('@/components/login-form', () => ({ LoginForm: () => null }));
+// into the test; the rendered props are what the resume tests need.
+vi.mock('@/components/login-form', () => ({
+  LoginForm: (props: { inviteCode?: string; oauthResumePath?: string }) => {
+    mockLoginForm(props);
+    return null;
+  },
+}));
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { createMockSession, createMockUser, mockAuthApi } from '@/test-utils/mocks/auth';
+import { render } from '@testing-library/react';
 import { redirect } from 'next/navigation';
+import { beforeEach, describe, expect, it } from 'vitest';
 import Page from './page';
-import { mockAuthApi, createMockSession, createMockUser } from '@/test-utils/mocks/auth';
 
 const mockRedirect = vi.mocked(redirect);
+
+const SIGNED_HANDLE = {
+  client_id: 'client_1',
+  redirect_uri: 'https://client.example.com/cb',
+  response_type: 'code',
+  scope: 'openid profile',
+  state: 'xyz',
+  exp: '1764800000',
+  ba_iat: '1764796400000',
+  ba_param: [
+    'ba_iat',
+    'client_id',
+    'exp',
+    'redirect_uri',
+    'response_type',
+    'scope',
+    'sig',
+    'state',
+  ],
+  sig: 'signature',
+};
+
+const getRenderedLoginForm = (): { inviteCode?: string; oauthResumePath?: string } => {
+  const [props] = mockLoginForm.mock.calls[0] as [
+    { inviteCode?: string; oauthResumePath?: string },
+  ];
+  return props;
+};
 
 describe('Auth page invite routing', () => {
   beforeEach(() => {
@@ -57,5 +93,35 @@ describe('Auth page invite routing', () => {
     await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow('REDIRECT:/');
 
     expect(mockRedirect).toHaveBeenCalledWith('/');
+  });
+});
+
+describe('Auth page hosted-MCP OAuth resume', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAuthApi.getSession.mockResolvedValue(null);
+  });
+
+  it('tells the sign-in to resume the pending authorization it was opened with', async () => {
+    render(await Page({ searchParams: Promise.resolve(SIGNED_HANDLE) }));
+
+    const { oauthResumePath } = getRenderedLoginForm();
+    expect(oauthResumePath?.startsWith('/api/auth/oauth2/authorize?')).toBe(true);
+
+    const params = new URLSearchParams(oauthResumePath?.split('?')[1] ?? '');
+    expect(params.get('client_id')).toBe('client_1');
+    expect(params.get('state')).toBe('xyz');
+    expect(params.has('sig')).toBe(false);
+    expect(params.has('exp')).toBe(false);
+    expect(params.has('ba_iat')).toBe(false);
+    expect(params.has('ba_param')).toBe(false);
+  });
+
+  it('has no resume path on an ordinary login page', async () => {
+    render(await Page({ searchParams: Promise.resolve({ inviteCode: 'inv_abc123' }) }));
+
+    const props = getRenderedLoginForm();
+    expect(props.oauthResumePath).toBeUndefined();
+    expect(props.inviteCode).toBe('inv_abc123');
   });
 });

@@ -21,6 +21,8 @@ interface MagicLinkSignInProps {
   className?: string;
   inviteCode?: string;
   redirectTo?: string;
+  /** API path that resumes a pending OAuth authorization after sign-in. */
+  oauthResumePath?: string;
   onMagicLinkSubmit?: (email: string) => void;
 }
 
@@ -28,6 +30,7 @@ export function MagicLinkSignIn({
   className,
   inviteCode,
   redirectTo,
+  oauthResumePath,
   onMagicLinkSubmit,
 }: MagicLinkSignInProps) {
   const [isLoading, setLoading] = useState(false);
@@ -42,7 +45,7 @@ export function MagicLinkSignIn({
   async function onSubmit({ email }: z.infer<typeof formSchema>) {
     setLoading(true);
 
-    const callbackURL = buildAuthCallbackUrl({ inviteCode, redirectTo });
+    const callbackURL = oauthResumePath ?? buildAuthCallbackUrl({ inviteCode, redirectTo });
 
     const { error } = await authClient.signIn.magicLink({
       email,

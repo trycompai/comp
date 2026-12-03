@@ -169,7 +169,11 @@ export class AuthController {
     @UserId() userId: string,
     @Query() query: OAuthConsentQueryDto,
   ) {
-    return getPendingConsent({ consentCode: query.consent_code, userId });
+    return getPendingConsent({
+      oauthQuery: query.oauth_query,
+      consentCode: query.consent_code,
+      userId,
+    });
   }
 
   @Get('invitations')

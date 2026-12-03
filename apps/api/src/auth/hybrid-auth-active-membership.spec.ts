@@ -5,7 +5,7 @@ import { Test } from '@nestjs/testing';
 import { z } from 'zod';
 
 const mockGetSession = jest.fn();
-const mockGetMcpSession = jest.fn();
+const mockResolveMcpAccessToken = jest.fn();
 const mockMemberFindFirst = jest.fn();
 const mockMemberFindMany = jest.fn();
 const mockExtractApiKey = jest.fn();
@@ -15,9 +15,13 @@ jest.mock('./auth.server', () => ({
   auth: {
     api: {
       getSession: (...args: unknown[]) => mockGetSession(...args),
-      getMcpSession: (...args: unknown[]) => mockGetMcpSession(...args),
     },
   },
+}));
+jest.mock('./mcp-access-token', () => ({
+  readBearerToken: () => 'mcp-access-token',
+  resolveMcpAccessToken: (...args: unknown[]) =>
+    mockResolveMcpAccessToken(...args),
 }));
 jest.mock('./api-key.service', () => ({ ApiKeyService: class {} }));
 jest.mock('./app-access', () => ({
@@ -117,7 +121,7 @@ describe('HybridAuthGuard active membership enforcement', () => {
       user: { id: 'usr_1', email: 'user@example.com' },
       session: { id: 'session_1', activeOrganizationId: 'org_1' },
     });
-    mockGetMcpSession.mockResolvedValue({ userId: 'usr_1' });
+    mockResolveMcpAccessToken.mockResolvedValue({ userId: 'usr_1' });
     const module = await Test.createTestingModule({
       providers: [
         HybridAuthGuard,

@@ -1,7 +1,13 @@
 import { serverApi } from '@/lib/api-server';
+import type { SearchParams } from '@/utils/oauth-query';
 import { Alert, Heading } from '@trycompai/design-system';
 import type { Metadata } from 'next';
 import { ConsentForm, type PendingConsent } from './components/ConsentForm';
+import {
+  getPendingConsentPath,
+  readConsentRequest,
+  type ConsentRequest,
+} from './lib/consent-request';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,17 +19,13 @@ export const metadata: Metadata = {
 export default async function OAuthConsentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ consent_code?: string | string[] }>;
+  searchParams: Promise<SearchParams>;
 }) {
-  const { consent_code: consentCode } = await searchParams;
-  const response =
-    typeof consentCode === 'string' && consentCode
-      ? await serverApi.get<PendingConsent>(
-          `/v1/auth/oauth-consent?consent_code=${encodeURIComponent(consentCode)}`,
-        )
-      : null;
+  const params = await searchParams;
+  const request = readConsentRequest(params);
+  const consent = request ? await loadPendingConsent(request) : null;
 
-  if (typeof consentCode !== 'string' || !response?.data) {
+  if (!request || !consent) {
     return (
       <div className="flex min-h-dvh items-center justify-center p-4">
         <div className="w-full max-w-md space-y-4 rounded-lg border p-6 sm:p-8">
@@ -37,5 +39,10 @@ export default async function OAuthConsentPage({
     );
   }
 
-  return <ConsentForm consentCode={consentCode} consent={response.data} />;
+  return <ConsentForm request={request} consent={consent} />;
+}
+
+async function loadPendingConsent(request: ConsentRequest): Promise<PendingConsent | null> {
+  const response = await serverApi.get<PendingConsent>(getPendingConsentPath(request));
+  return response.data ?? null;
 }
