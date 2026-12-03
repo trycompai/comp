@@ -3,12 +3,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
 
 /**
- * Runs the Microsoft `oid` alias migration against a scratch Postgres database
- * on the local server, with the rows the migration has to classify: a normal
- * 1.6 row, a row without an id token, an undecodable token, an already-aliased
- * row, an `oid` owned by another user, and a token whose `sub` names a different
- * account. It also runs the file twice, because a migration that cannot be
- * re-run is a migration that cannot be retried.
+ * Runs the Microsoft `oid` alias migration against its own scratch schema in
+ * the database `DATABASE_URL` names — the migrated one in CI — with the rows
+ * the migration has to classify: a normal 1.6 row, a row without an id token,
+ * an undecodable token, an already-aliased row, an `oid` owned by another user,
+ * and a token whose `sub` names a different account. It also runs the file
+ * twice, because a migration that cannot be re-run is a migration that cannot
+ * be retried.
  *
  * The schema here is the `Account` table as the init migration creates it: the
  * fixture only needs the columns the migration reads and writes.
@@ -16,17 +17,16 @@ import { join } from 'node:path';
 
 const MIGRATION_PATH = join(
   import.meta.dir,
-  'migration.sql',
+  '../prisma/migrations/20261203000100_microsoft_account_oid_alias/migration.sql',
 );
 
-const ADMIN_URL =
-  process.env.MIGRATION_TEST_ADMIN_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:5432/postgres';
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) throw new Error('DATABASE_URL must point at a Postgres database');
 
 const STORED_AT = '2026-01-01 00:00:00';
 
 const SCHEMA_STATEMENTS = [
-  `CREATE EXTENSION IF NOT EXISTS "pgcrypto"`,
+  `CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA public`,
   `CREATE OR REPLACE FUNCTION generate_prefixed_cuid(prefix text)
    RETURNS text AS $$
    BEGIN
@@ -161,44 +161,39 @@ const SEED: SeededAccount[] = [
   },
 ];
 
-function scratchUrl(database: string): string {
-  const url = new URL(ADMIN_URL);
-  url.pathname = `/${database}`;
-  return url.toString();
-}
-
 describe('20261203000100_microsoft_account_oid_alias', () => {
-  const database = `comp_microsoft_alias_test_${Date.now()}_${Math.floor(
+  const schema = `microsoft_alias_test_${Date.now()}_${Math.floor(
     Math.random() * 1e6,
   )}`;
-  const admin = new SQL(ADMIN_URL);
   // `.file()` runs the migration's own BEGIN/COMMIT, which Bun only allows on a
-  // single-connection client.
-  const scratch = new SQL({ url: scratchUrl(database), max: 1 });
+  // single-connection client — the same connection that carries the scratch
+  // schema's `search_path`.
+  const sql = new SQL({ url: databaseUrl, max: 1 });
 
   async function accounts(): Promise<AccountRow[]> {
-    return (await scratch.unsafe(
+    return (await sql.unsafe(
       `SELECT "accountId", "providerId", "userId", "accessToken",
               "refreshToken", "idToken", "scope", "password",
               "accessTokenExpiresAt", "refreshTokenExpiresAt"
-       FROM "Account" ORDER BY "accountId"`,
+       FROM "${schema}"."Account" ORDER BY "accountId"`,
     )) as AccountRow[];
   }
 
   beforeAll(async () => {
-    await admin.unsafe(`CREATE DATABASE "${database}"`);
+    await sql.unsafe(`CREATE SCHEMA "${schema}"`);
+    await sql.unsafe(`SET search_path TO "${schema}", public`);
     for (const statement of SCHEMA_STATEMENTS) {
-      await scratch.unsafe(statement);
+      await sql.unsafe(statement);
     }
     for (const row of SEED) {
-      await scratch.unsafe(
+      await sql.unsafe(
         `INSERT INTO "User" ("id", "name", "email")
          VALUES ($1, $1, $1 || '@acme.test') ON CONFLICT DO NOTHING`,
         [row.userId],
       );
     }
     for (const row of SEED) {
-      await scratch.unsafe(
+      await sql.unsafe(
         `INSERT INTO "Account" (
            "accountId", "providerId", "userId", "accessToken", "refreshToken",
            "idToken", "accessTokenExpiresAt", "refreshTokenExpiresAt", "scope",
@@ -222,15 +217,14 @@ describe('20261203000100_microsoft_account_oid_alias', () => {
   });
 
   afterAll(async () => {
-    await scratch.close();
-    await admin.unsafe(`DROP DATABASE IF EXISTS "${database}"`);
-    await admin.close();
+    await sql.unsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await sql.close();
   });
 
   it('adds the oid alias for the row it can decode, and nothing else', async () => {
     const before = await accounts();
 
-    await scratch.file(MIGRATION_PATH);
+    await sql.file(MIGRATION_PATH);
 
     const after = await accounts();
     const added = after.filter(
@@ -263,7 +257,7 @@ describe('20261203000100_microsoft_account_oid_alias', () => {
   it('is idempotent: a second run inserts nothing', async () => {
     const before = await accounts();
 
-    await scratch.file(MIGRATION_PATH);
+    await sql.file(MIGRATION_PATH);
 
     expect(await accounts()).toEqual(before);
   });
