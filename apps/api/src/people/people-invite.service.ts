@@ -17,7 +17,11 @@ import {
 import type { InviteItemDto } from './dto/invite-people.dto';
 import { checkAutoCompletePhases } from '../frameworks/frameworks-timeline.helper';
 import { TimelinesService } from '../timelines/timelines.service';
-import { authorizeSelfInvite } from './utils/role-authorization';
+import {
+  assertRolesExist,
+  authorizeSelfInvite,
+  parseInviteRoles,
+} from './utils/role-authorization';
 
 export interface InviteResult {
   email: string;
@@ -74,14 +78,16 @@ export class PeopleInviteService {
 
     for (const invite of invites) {
       try {
+        const roles = parseInviteRoles(invite.roles);
         const roleError = this.validateAssignableRoles(
-          invite.roles,
+          roles,
           callerMemberActions,
         );
         if (roleError) {
           results.push({ email: invite.email, success: false, error: roleError });
           continue;
         }
+        await assertRolesExist({ organizationId, roles });
 
         const email = invite.email.toLowerCase();
         await authorizeSelfInvite({
@@ -89,26 +95,26 @@ export class PeopleInviteService {
           callerUserId,
           isApiKey,
           email,
-          roles: invite.roles,
+          roles,
         });
 
-        const isStrictlyEmployee = invite.roles.every(isRestrictedRole);
+        const isStrictlyEmployee = roles.every(isRestrictedRole);
 
         const hasCompliance = await this.rolesHaveComplianceObligation(
-          invite.roles,
+          roles,
           organizationId,
         );
         const shouldSendPortalEmail =
           !!invite.sendPortalEmail && hasCompliance;
         const shouldSendAppEmail = await this.rolesHaveAppAccess(
-          invite.roles,
+          roles,
           organizationId,
         );
 
         if (isStrictlyEmployee) {
           const result = await this.addEmployeeWithoutInvite(
             email,
-            invite.roles,
+            roles,
             organizationId,
             shouldSendPortalEmail,
           );
@@ -123,7 +129,7 @@ export class PeopleInviteService {
         } else {
           await this.inviteWithCheck({
             email,
-            roles: invite.roles,
+            roles,
             organizationId,
             currentUserId: await getInviterId(),
             sendPortalEmail: shouldSendPortalEmail,
