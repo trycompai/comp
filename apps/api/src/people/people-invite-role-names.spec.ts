@@ -2,6 +2,10 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { PeopleInviteService } from './people-invite.service';
 import { TimelinesService } from '../timelines/timelines.service';
 
+const invitationCreate = jest.fn();
+const memberCreate = jest.fn();
+const memberUpdate = jest.fn();
+
 jest.mock('@db', () => ({
   BackgroundCheckStatus: {
     completed: 'completed',
@@ -10,8 +14,14 @@ jest.mock('@db', () => ({
   db: {
     organization: { findUnique: jest.fn() },
     user: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
-    member: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
-    invitation: { create: jest.fn() },
+    member: {
+      findFirst: jest.fn(),
+      create: (...args: unknown[]) => memberCreate(...args),
+      update: (...args: unknown[]) => memberUpdate(...args),
+    },
+    invitation: {
+      create: (...args: unknown[]) => invitationCreate(...args),
+    },
     employeeTrainingVideoCompletion: { createMany: jest.fn() },
     frameworkInstance: { findFirst: jest.fn() },
     organizationRole: { findMany: jest.fn() },
@@ -86,7 +96,7 @@ describe('PeopleInviteService role names', () => {
     });
     (mockDb.user.findFirst as jest.Mock).mockResolvedValue(null);
     (mockDb.member.findFirst as jest.Mock).mockResolvedValue(null);
-    (mockDb.invitation.create as jest.Mock).mockResolvedValue({ id: 'inv_1' });
+    invitationCreate.mockResolvedValue({ id: 'inv_1' });
   });
 
   it('refuses a comma-joined element that holds a privileged role for a new address', async () => {
@@ -97,7 +107,7 @@ describe('PeopleInviteService role names', () => {
 
     expect(results[0].success).toBe(false);
     expect(results[0].error).toContain('privileged roles: owner');
-    expect(mockDb.invitation.create).not.toHaveBeenCalled();
+    expect(invitationCreate).not.toHaveBeenCalled();
   });
 
   it('refuses a comma-joined element that holds a privileged role for an existing member', async () => {
@@ -120,7 +130,7 @@ describe('PeopleInviteService role names', () => {
 
     expect(results[0].success).toBe(false);
     expect(results[0].error).toContain('privileged roles: admin');
-    expect(mockDb.member.update).not.toHaveBeenCalled();
+    expect(memberUpdate).not.toHaveBeenCalled();
   });
 
   it('refuses a comma-joined privileged role from an API key scoped to member:create', async () => {
@@ -135,7 +145,7 @@ describe('PeopleInviteService role names', () => {
 
     expect(results[0].success).toBe(false);
     expect(results[0].error).toContain('privileged roles: owner');
-    expect(mockDb.invitation.create).not.toHaveBeenCalled();
+    expect(invitationCreate).not.toHaveBeenCalled();
   });
 
   it('refuses an invite with no role name', async () => {
@@ -146,8 +156,8 @@ describe('PeopleInviteService role names', () => {
 
     expect(results[0].success).toBe(false);
     expect(results[0].error).toContain('At least one role is required');
-    expect(mockDb.member.create).not.toHaveBeenCalled();
-    expect(mockDb.invitation.create).not.toHaveBeenCalled();
+    expect(memberCreate).not.toHaveBeenCalled();
+    expect(invitationCreate).not.toHaveBeenCalled();
   });
 
   it('refuses a custom role that does not exist in the organization', async () => {
@@ -159,7 +169,7 @@ describe('PeopleInviteService role names', () => {
 
     expect(results[0].success).toBe(false);
     expect(results[0].error).toContain('Unknown roles: Missing Role');
-    expect(mockDb.invitation.create).not.toHaveBeenCalled();
+    expect(invitationCreate).not.toHaveBeenCalled();
   });
 
   it('accepts a custom role that exists in the organization', async () => {
@@ -177,7 +187,7 @@ describe('PeopleInviteService role names', () => {
     });
 
     expect(results[0].success).toBe(true);
-    expect(mockDb.invitation.create).toHaveBeenCalledWith(
+    expect(invitationCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ role: 'Compliance Lead' }),
       }),
@@ -194,7 +204,7 @@ describe('PeopleInviteService role names', () => {
     });
 
     expect(results[0].success).toBe(true);
-    expect(mockDb.invitation.create).toHaveBeenCalledWith(
+    expect(invitationCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ role: 'admin,auditor' }),
       }),
