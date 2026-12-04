@@ -21,6 +21,18 @@ export function parseRoles(role: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Split each invited role element into single role names, so that every name
+ * goes through the role checks and is stored on its own.
+ */
+export function parseInviteRoles(roles: string[]): string[] {
+  const names = [...new Set(parseRoles(roles.join(',')))];
+  if (names.length === 0) {
+    throw new BadRequestException('At least one role is required.');
+  }
+  return names;
+}
+
 interface AuthorizeRoleChangeParams {
   callerUserId: string;
   organizationId: string;
@@ -241,7 +253,7 @@ async function resolveRestoringCallerRole({
   return callerMember.role;
 }
 
-async function assertRolesExist({
+export async function assertRolesExist({
   organizationId,
   roles,
 }: {

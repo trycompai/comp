@@ -1,7 +1,8 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import {
   authorizeRoleRestoration,
   authorizeSelfInvite,
+  parseInviteRoles,
   toMemberActor,
 } from './role-authorization';
 
@@ -57,6 +58,19 @@ const mockCustomRoles = (roles: Record<string, object>) => {
 };
 
 const actor = { userId: 'usr_caller' };
+
+describe('parseInviteRoles', () => {
+  it('splits comma-joined elements into single trimmed names', () => {
+    expect(parseInviteRoles(['owner, employee', 'employee'])).toEqual([
+      'owner',
+      'employee',
+    ]);
+  });
+
+  it('refuses a list with no role name', () => {
+    expect(() => parseInviteRoles(['', ' , '])).toThrow(BadRequestException);
+  });
+});
 
 describe('authorizeSelfInvite', () => {
   const invite = (roles: string[], extra: { isApiKey?: boolean } = {}) =>
