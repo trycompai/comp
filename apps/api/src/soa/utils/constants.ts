@@ -3,7 +3,7 @@
  */
 
 // LLM Model identifiers
-export const SOA_RAG_MODEL = 'gpt-5-mini';
+export const SOA_RAG_MODEL = 'gpt-5.6-terra';
 export const SOA_BATCH_MODEL = 'gpt-4o-mini';
 
 // Supported framework names for ISO 27001
