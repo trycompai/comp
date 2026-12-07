@@ -116,7 +116,7 @@
     "systeminformation": "^5.31.17",
     "tmp": "^0.2.7",
     "dompurify": "^3.4.12",
-    "ip-address": "^10.2.0",
+    "ip-address": "^10.7.4",
     "postcss": "^8.5.11",
     "prismjs": "^1.30.0",
     "qs": "^6.15.3",
