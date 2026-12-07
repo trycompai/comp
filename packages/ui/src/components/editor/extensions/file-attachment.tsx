@@ -1,5 +1,6 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import { ReactNodeViewRenderer } from '@tiptap/react';
+import { toSafeAttachmentUrl } from '../utils/safe-attachment-url';
 import { FileAttachmentView } from './file-attachment-view';
 
 export interface FileAttachmentAttributes {
@@ -88,7 +89,8 @@ export const FileAttachment = Node.create({
       },
       downloadUrl: {
         default: '',
-        parseHTML: (element) => element.getAttribute('data-download-url') || '',
+        parseHTML: (element) =>
+          toSafeAttachmentUrl(element.getAttribute('data-download-url')) ?? '',
         renderHTML: (attributes) => {
           if (!attributes.downloadUrl) {
             return {};

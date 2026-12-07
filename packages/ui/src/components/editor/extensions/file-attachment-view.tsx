@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { cn } from '../../../utils';
 import { Button } from '../../button';
+import { toSafeAttachmentUrl } from '../utils/safe-attachment-url';
 import type { FileAttachmentAttributes } from './file-attachment';
 
 type FileAttachmentViewProps = ReactNodeViewProps & {
@@ -26,7 +27,8 @@ export function FileAttachmentView({
   updateAttributes,
   extension,
 }: FileAttachmentViewProps) {
-  const { name, size, downloadUrl, type: fileType, id } = node.attrs;
+  const { name, size, downloadUrl: storedDownloadUrl, type: fileType, id } = node.attrs;
+  const downloadUrl = toSafeAttachmentUrl(storedDownloadUrl);
   const editable = editor.isEditable;
   const resolveDownloadUrl = extension?.options?.getDownloadUrl;
   const onDelete = extension?.options?.onDelete;

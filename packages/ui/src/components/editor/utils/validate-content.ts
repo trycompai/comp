@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/react';
+import { toSafeAttachmentUrl } from './safe-attachment-url';
 
 /**
  * Validates and fixes common TipTap JSON schema issues
@@ -206,10 +207,9 @@ function fixNode(node: any): JSONContent | null {
     case 'hardBreak':
       return { type: 'hardBreak' };
     case 'fileAttachment':
-      // File attachment nodes - preserve all attributes
       return {
         type: 'fileAttachment',
-        ...(attrs && typeof attrs === 'object' && { attrs }),
+        ...(attrs && typeof attrs === 'object' && { attrs: fixFileAttachmentAttrs(attrs) }),
       };
     default:
       // For other valid nodes, just fix their content if they have any
@@ -221,6 +221,12 @@ function fixNode(node: any): JSONContent | null {
         ...rest,
       };
   }
+}
+
+function fixFileAttachmentAttrs(attrs: Record<string, unknown>): Record<string, unknown> {
+  const { downloadUrl, ...rest } = attrs;
+  const safeUrl = toSafeAttachmentUrl(downloadUrl);
+  return safeUrl ? { ...rest, downloadUrl: safeUrl } : rest;
 }
 
 /**

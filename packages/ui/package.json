@@ -276,6 +276,10 @@
       "types": "./dist/components/editor/extensions/file-attachment-view.d.ts",
       "import": "./dist/components/editor/extensions/file-attachment-view.js"
     },
+    "./editor/extensions/file-attachment-view.test": {
+      "types": "./dist/components/editor/extensions/file-attachment-view.test.d.ts",
+      "import": "./dist/components/editor/extensions/file-attachment-view.test.js"
+    },
     "./editor/extensions/file-attachment": {
       "types": "./dist/components/editor/extensions/file-attachment.d.ts",
       "import": "./dist/components/editor/extensions/file-attachment.js"
@@ -307,6 +311,14 @@
     "./editor/utils/linkify-content": {
       "types": "./dist/components/editor/utils/linkify-content.d.ts",
       "import": "./dist/components/editor/utils/linkify-content.js"
+    },
+    "./editor/utils/safe-attachment-url": {
+      "types": "./dist/components/editor/utils/safe-attachment-url.d.ts",
+      "import": "./dist/components/editor/utils/safe-attachment-url.js"
+    },
+    "./editor/utils/safe-attachment-url.test": {
+      "types": "./dist/components/editor/utils/safe-attachment-url.test.d.ts",
+      "import": "./dist/components/editor/utils/safe-attachment-url.test.js"
     },
     "./editor/utils/validate-content": {
       "types": "./dist/components/editor/utils/validate-content.d.ts",

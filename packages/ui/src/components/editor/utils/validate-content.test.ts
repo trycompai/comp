@@ -458,4 +458,36 @@ describe('validateAndFixTipTapContent', () => {
       expect(hasEmptyTextNodes(fixed)).toBe(false);
     });
   });
+
+  describe('fileAttachment downloadUrl', () => {
+    const fixAttachment = (downloadUrl: string) => {
+      const fixed = validateAndFixTipTapContent({
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'fileAttachment', attrs: { id: 'att_1', name: 'a.png', downloadUrl } },
+            ],
+          },
+        ],
+      });
+      return fixed.content?.[0]?.content?.[0];
+    };
+
+    it.each([
+      'javascript:alert(1)',
+      'data:text/html,hi',
+      'blob:https://app.example.com/0b9c',
+      'vbscript:msgbox',
+      '/relative/path',
+    ])('drops a non-http(s) downloadUrl (%s) and keeps the other attributes', (url) => {
+      expect(fixAttachment(url)?.attrs).toEqual({ id: 'att_1', name: 'a.png' });
+    });
+
+    it('keeps an https downloadUrl', () => {
+      const url = 'https://files.example.com/a.png?X-Amz-Signature=abc';
+      expect(fixAttachment(url)?.attrs?.downloadUrl).toBe(url);
+    });
+  });
 });
