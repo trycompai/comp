@@ -198,41 +198,18 @@ describe('TaskIntegrationChecksService', () => {
   });
 
   describe('check mapping', () => {
-    const methods = ['disconnectCheckFromTask', 'reconnectCheckToTask'] as const;
+    const cases = [
+      ['disconnectCheckFromTask', 'unmapped', 'tpl_code'],
+      ['reconnectCheckToTask', 'unmapped', 'tpl_code'],
+      ['disconnectCheckFromTask', CHECK_ID, null],
+      ['reconnectCheckToTask', CHECK_ID, null],
+    ] as const;
 
-    it.each(methods)(
-      '%s rejects a check not mapped to the task template',
-      async (method) => {
-        await expect(
-          service[method]({
-            taskId: TASK_ID,
-            connectionId: CONNECTION_ID,
-            checkId: 'unmapped',
-            organizationId: ORG_ID,
-          }),
-        ).rejects.toBeInstanceOf(BadRequestException);
-        expect(
-          mockConnectionService.updateConnectionMetadata,
-        ).not.toHaveBeenCalled();
-      },
-    );
-
-    it.each(methods)('%s rejects a task with no template', async (method) => {
-      mockedFindTask.mockResolvedValue({
-        id: TASK_ID,
-        taskTemplateId: null,
-      } as never);
-      await expect(
-        service[method]({
-          taskId: TASK_ID,
-          connectionId: CONNECTION_ID,
-          checkId: CHECK_ID,
-          organizationId: ORG_ID,
-        }),
-      ).rejects.toBeInstanceOf(BadRequestException);
-      expect(
-        mockConnectionService.updateConnectionMetadata,
-      ).not.toHaveBeenCalled();
+    it.each(cases)('%s rejects check %s for template %s', async (method, checkId, tpl) => {
+      mockedFindTask.mockResolvedValue({ id: TASK_ID, taskTemplateId: tpl } as never);
+      const input = { taskId: TASK_ID, connectionId: CONNECTION_ID, checkId, organizationId: ORG_ID };
+      await expect(service[method](input)).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockConnectionService.updateConnectionMetadata).not.toHaveBeenCalled();
     });
   });
 

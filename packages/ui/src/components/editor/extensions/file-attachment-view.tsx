@@ -12,6 +12,7 @@ import {
   toSafeAttachmentUrl,
   toTrustedStoredAttachmentUrl,
 } from '../utils/safe-attachment-url';
+import { downloadAttachment } from '../utils/download-attachment';
 import type { FileAttachmentAttributes } from './file-attachment';
 
 type FileAttachmentViewProps = ReactNodeViewProps & {
@@ -51,22 +52,7 @@ export function FileAttachmentView({
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
-  const downloadFile = async (url: string) => {
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Failed to download file: ${response.statusText}`);
-    }
-
-    const blob = await response.blob();
-    const objectUrl = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = name || 'attachment';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(objectUrl);
-  };
+  const downloadFile = (url: string) => downloadAttachment({ url, name });
 
   const handleDownload = async () => {
     // Try using the refreshed image URL first, then fall back to stored downloadUrl
@@ -186,20 +172,20 @@ export function FileAttachmentView({
             e.stopPropagation();
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           {(imageUrl || downloadUrl) && (
-          <img
-            src={imageUrl || downloadUrl || ''}
-            alt={name}
-            className="block h-auto max-h-[400px] max-w-full object-contain cursor-pointer rounded-md border border-border bg-background"
-            loading="lazy"
-            draggable={false}
-            onError={handleImageError}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleImageClick();
-            }}
-          />
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={imageUrl || downloadUrl || ''}
+              alt={name}
+              className="block h-auto max-h-[400px] max-w-full object-contain cursor-pointer rounded-md border border-border bg-background"
+              loading="lazy"
+              draggable={false}
+              onError={handleImageError}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleImageClick();
+              }}
+            />
           )}
           <div className="absolute top-2 right-2 flex gap-1 rounded-md bg-background/80 p-1 shadow-sm">
             {(imageUrl || downloadUrl) && (
