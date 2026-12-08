@@ -30,6 +30,7 @@ import {
   useState,
 } from "react";
 import { Streamdown } from "streamdown";
+import { SafeMarkdownImage } from "./safe-markdown-image";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -323,8 +324,10 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const streamdownPlugins = { cjk, code, math, mermaid } as any;
 
+const safeComponents = { img: SafeMarkdownImage };
+
 export const MessageResponse = memo(
-  ({ className, ...props }: MessageResponseProps) => (
+  ({ className, components: _components, ...props }: MessageResponseProps) => (
     <Streamdown
       className={cn(
         "size-full leading-[1.6]",
@@ -344,6 +347,7 @@ export const MessageResponse = memo(
       )}
       plugins={streamdownPlugins}
       {...props}
+      components={safeComponents}
     />
   ),
   (prevProps, nextProps) => prevProps.children === nextProps.children
