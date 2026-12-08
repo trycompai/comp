@@ -5,6 +5,7 @@ import { convertToModelMessages, streamText, stepCountIs, type UIMessage } from 
 import { headers } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { getPolicyTools } from '../../../../(app)/[orgId]/policies/[policyId]/editor/tools/policy-tools';
+import { refuseRemoteDownloads } from './refuse-remote-downloads';
 
 // Full-policy regenerations can be large; 60s was too tight and cut streams
 // mid-tool-call, leaving runs stuck "Interrupted". Hosting plans clamp this to
@@ -201,6 +202,7 @@ You MUST produce the policy by starting from the <current_policy> text above and
       // (blank/partial content → CS-256). Give ample headroom for a full policy.
       maxOutputTokens: 16000,
       tools: getPolicyTools({ currentPolicyId: policyId, cookieHeader: cookieStr }),
+      experimental_download: refuseRemoteDownloads,
     });
 
     return result.toUIMessageStreamResponse();
