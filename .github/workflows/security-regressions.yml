@@ -122,6 +122,9 @@ jobs:
           src/vector-store/lib/core/find-similar-live-sources.spec.ts
           src/auth/hybrid-auth-request-org.spec.ts
           src/integration-platform/controllers/oauth.controller.spec.ts
+          src/integration-platform/utils/assert-check-mapped-to-task.spec.ts
+          src/integration-platform/services/task-integration-checks.service.spec.ts
+          src/vector-store/lib/core/find-similar-audience.spec.ts
           src/email
           src/questionnaire/questionnaire.controller.spec.ts --runInBand
       - name: Apply every migration to an empty database
@@ -173,6 +176,20 @@ jobs:
           src/actions/organization/accept-invitation.test.ts
           'src/app/(app)/invite/[code]/page.test.tsx'
           'src/app/(app)/[orgId]/page-route-guards.test.tsx'
+          'src/app/api/policies/[policyId]/edit-section/route.test.ts'
+          src/app/api/integrations/relevant-tasks/route.test.ts
+          src/lib/ai-rate-limit.test.ts
+          'src/app/(app)/[orgId]/policies/[policyId]/editor/tools/policy-tools.test.ts'
+          src/components/ai-elements/message.test.tsx
+      - name: Integration check outbound destination regressions
+        working-directory: packages/integration-platform
+        run: bun test src/runtime/__tests__/outbound-policy.test.ts src/runtime/__tests__/check-context.test.ts
+      - name: Editor attachment preview regressions
+        working-directory: packages/ui
+        run: >-
+          bunx vitest run
+          src/components/editor/extensions/file-attachment-view.test.tsx
+          src/components/editor/utils/safe-attachment-url.test.ts
       - name: Portal policy regressions
         working-directory: apps/portal
         run: >-
