@@ -42,7 +42,7 @@ import { CATEGORIES, type Integration, type IntegrationCategory } from '../data/
 import { matchesIntegrationNameSearch } from './integration-search';
 import { SearchInput } from './SearchInput';
 import { TaskCard, TaskCardSkeleton } from './TaskCard';
-import { logoDevUrl } from '@trycompai/integration-platform';
+import { logoDevUrl } from '@/lib/logo-dev';
 
 // Check if a provider needs variable configuration based on manifest's required variables
 const providerNeedsConfiguration = (

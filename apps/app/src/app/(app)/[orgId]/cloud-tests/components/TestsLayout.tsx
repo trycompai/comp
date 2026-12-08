@@ -8,7 +8,7 @@ import { ManageIntegrationDialog } from '@/components/integrations/ManageIntegra
 import { CLOUD_RECONNECT_CUTOFF_LABEL, requiresCloudReconnect } from '@/lib/cloud-reconnect-policy';
 import { Button, PageHeader, PageHeaderDescription, PageLayout } from '@trycompai/design-system';
 import { Add, Settings } from '@trycompai/design-system/icons';
-import { logoDevUrl } from '@trycompai/integration-platform';
+import { logoDevUrl } from '@/lib/logo-dev';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';

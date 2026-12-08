@@ -3,6 +3,8 @@ export interface LogoDevUrlOptions {
   format?: 'png' | 'jpg' | 'webp';
   retina?: boolean;
   size?: number;
+  /** Overrides the env lookup, e.g. a value the caller's bundler inlined. */
+  token?: string;
 }
 
 function readLogoDevToken(): string | undefined {
@@ -11,9 +13,15 @@ function readLogoDevToken(): string | undefined {
 }
 
 /** Builds an img.logo.dev URL. The token is omitted when no env var is set. */
-export function logoDevUrl({ domain, format, retina, size }: LogoDevUrlOptions): string {
+export function logoDevUrl({
+  domain,
+  format,
+  retina,
+  size,
+  token: tokenOverride,
+}: LogoDevUrlOptions): string {
   const params = new URLSearchParams();
-  const token = readLogoDevToken();
+  const token = tokenOverride || readLogoDevToken();
   if (token) params.set('token', token);
   if (size !== undefined) params.set('size', String(size));
   if (format) params.set('format', format);

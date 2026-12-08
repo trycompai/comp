@@ -1,4 +1,4 @@
-import { logoDevUrl } from '@trycompai/integration-platform';
+import { logoDevUrl } from '@/lib/logo-dev';
 
 export interface AutomationExample {
   title: string;

@@ -3,7 +3,7 @@
 import { ConnectIntegrationDialog } from '@/components/integrations/ConnectIntegrationDialog';
 import { useApi } from '@/hooks/use-api';
 import { usePermissions } from '@/hooks/use-permissions';
-import { logoDevUrl } from '@trycompai/integration-platform';
+import { logoDevUrl } from '@/lib/logo-dev';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@trycompai/ui/card';
 import MultipleSelector from '@trycompai/ui/multiple-selector';
 import {

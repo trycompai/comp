@@ -1,6 +1,6 @@
 'use client';
 
-import { logoDevUrl } from '@trycompai/integration-platform';
+import { logoDevUrl } from '@/lib/logo-dev';
 import { Card, CardContent, CardHeader, CardTitle } from '@trycompai/ui/card';
 import { Loader2, Play, Zap } from 'lucide-react';
 import Image from 'next/image';

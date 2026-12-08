@@ -4,7 +4,7 @@ import {
   Skeleton,
   Text,
 } from '@trycompai/design-system';
-import { logoDevUrl } from '@trycompai/integration-platform';
+import { logoDevUrl } from '@/lib/logo-dev';
 import { useState } from 'react';
 import { AUTOMATION_EXAMPLES, AutomationExample } from '../../constants/automation-examples';
 

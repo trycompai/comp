@@ -35,4 +35,11 @@ describe('logoDevUrl', () => {
       'https://img.logo.dev/google.com?token=client&format=png&retina=true',
     );
   });
+
+  it('prefers an explicit token over the env', () => {
+    process.env.LOGO_DEV_TOKEN = 'server';
+    expect(logoDevUrl({ domain: 'github.com', token: 'inlined' })).toBe(
+      'https://img.logo.dev/github.com?token=inlined',
+    );
+  });
 });
