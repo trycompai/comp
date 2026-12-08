@@ -72,6 +72,7 @@ export default async function PortalSubmissionsPage({
   const apiHeaders = {
     'Content-Type': 'application/json',
     Cookie: cookie,
+    'X-Organization-Id': orgId,
   };
 
   let submissions: SubmissionRow[] = [];
