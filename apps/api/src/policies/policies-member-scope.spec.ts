@@ -94,6 +94,19 @@ describe('PoliciesService member scoping', () => {
     expect(db.$transaction).toHaveBeenCalled();
   });
 
+  it('updateById keeps an unchanged stored assignee without a member lookup', async () => {
+    db.policy.findFirst.mockResolvedValueOnce({ assigneeId: 'mem_deactivated', approverId: null });
+    db.$transaction.mockResolvedValue({ id: 'pol_1', name: 'P' });
+    await service
+      .updateById('pol_1', 'org_a', { assigneeId: 'mem_deactivated', department: 'it' } as never)
+      .catch(() => undefined);
+    expect(db.policy.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'pol_1', organizationId: 'org_a' } }),
+    );
+    expect(db.member.findFirst).not.toHaveBeenCalled();
+    expect(db.$transaction).toHaveBeenCalled();
+  });
+
   it('findById drops an approver that belongs to another organization', async () => {
     db.policy.findFirst.mockResolvedValue({
       id: 'pol_1',

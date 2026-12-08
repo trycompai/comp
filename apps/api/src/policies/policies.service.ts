@@ -404,10 +404,18 @@ export class PoliciesService {
     updateData: UpdatePolicyDto,
   ) {
     try {
+      const current =
+        updateData.assigneeId || updateData.approverId
+          ? await db.policy.findFirst({
+              where: { id, organizationId },
+              select: { assigneeId: true, approverId: true },
+            })
+          : null;
       await assertPolicyMembersInOrg({
         organizationId,
         assigneeId: updateData.assigneeId,
         approverId: updateData.approverId,
+        current: current ?? undefined,
       });
       // Prepare update data with special handling for status changes
       const updatePayload: Record<string, unknown> = { ...updateData };

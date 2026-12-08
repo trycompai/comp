@@ -30,21 +30,24 @@ async function assertActiveOrgMember(params: {
 
 /**
  * Rejects approverId/assigneeId values that do not name an active member of
- * the organization. Null and undefined (unassign / unchanged) pass.
+ * the organization. Null and undefined (unassign / unchanged) pass, and so does
+ * a value equal to the one already stored on the policy (`current`), so an
+ * unrelated edit of a policy keeps working after its member was deactivated.
  */
 export async function assertPolicyMembersInOrg(params: {
   organizationId: string;
   assigneeId?: string | null;
   approverId?: string | null;
+  current?: { assigneeId: string | null; approverId: string | null };
 }) {
-  if (params.assigneeId) {
+  if (params.assigneeId && params.assigneeId !== params.current?.assigneeId) {
     await assertActiveOrgMember({
       memberId: params.assigneeId,
       organizationId: params.organizationId,
       label: 'Assignee',
     });
   }
-  if (params.approverId) {
+  if (params.approverId && params.approverId !== params.current?.approverId) {
     await assertActiveOrgMember({
       memberId: params.approverId,
       organizationId: params.organizationId,
