@@ -5,6 +5,8 @@ import type {
   CheckVariableValues,
   IntegrationManifest,
 } from '../types';
+import { parseLinkHeader, resolveNextPageUrl } from './pagination-links';
+import { fetchPublic } from './public-fetch';
 
 export interface CheckContextOptions {
   manifest: IntegrationManifest;
@@ -68,17 +70,8 @@ function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
   }, obj);
 }
 
-function parseLinkHeader(header: string | null): { next?: string } {
-  if (!header) return {};
-  const links: { next?: string } = {};
-  for (const part of header.split(',')) {
-    const match = part.match(/<([^>]+)>;\s*rel="([^"]+)"/);
-    if (match && match[2] === 'next') {
-      links.next = match[1];
-    }
-  }
-  return links;
-}
+/** Every request goes through the public-destination policy (public-fetch.ts). */
+const send = (url: string, init: RequestInit) => fetchPublic({ input: url, init });
 
 /**
  * errno-style codes for transient transport-level failures — the connection
@@ -324,7 +317,7 @@ export function createCheckContext(options: CheckContextOptions): {
   ): Promise<T> {
     const url = buildUrl(path, opts?.baseUrl, opts?.params);
     return executeRequest<T>(() =>
-      fetch(url.toString(), { method: 'GET', headers: buildHeaders(opts?.headers) }),
+      send(url.toString(), { method: 'GET', headers: buildHeaders(opts?.headers) }),
     );
   }
 
@@ -340,7 +333,7 @@ export function createCheckContext(options: CheckContextOptions): {
       if (!merged['Content-Type'] && !merged['content-type']) {
         merged['Content-Type'] = 'application/json';
       }
-      return fetch(url.toString(), {
+      return send(url.toString(), {
         method: 'POST',
         headers: merged,
         body: body != null ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
@@ -359,7 +352,7 @@ export function createCheckContext(options: CheckContextOptions): {
       if (!merged['Content-Type'] && !merged['content-type']) {
         merged['Content-Type'] = 'application/json';
       }
-      return fetch(url.toString(), {
+      return send(url.toString(), {
         method: 'PUT',
         headers: merged,
         body: body != null ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
@@ -378,7 +371,7 @@ export function createCheckContext(options: CheckContextOptions): {
       if (!merged['Content-Type'] && !merged['content-type']) {
         merged['Content-Type'] = 'application/json';
       }
-      return fetch(url.toString(), {
+      return send(url.toString(), {
         method: 'PATCH',
         headers: merged,
         body: body != null ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
@@ -392,7 +385,7 @@ export function createCheckContext(options: CheckContextOptions): {
   ): Promise<T> {
     const url = buildUrl(path, opts?.baseUrl);
     return executeRequest<T>(() =>
-      fetch(url.toString(), { method: 'DELETE', headers: buildHeaders(opts?.headers) }),
+      send(url.toString(), { method: 'DELETE', headers: buildHeaders(opts?.headers) }),
     );
   }
 
@@ -403,7 +396,7 @@ export function createCheckContext(options: CheckContextOptions): {
   ): Promise<T> {
     const endpoint = opts?.endpoint || `${baseUrl}/graphql`;
     const response = await executeRequest<{ data?: T; errors?: Array<{ message: string }> }>(() =>
-      fetch(endpoint, {
+      send(endpoint, {
         method: 'POST',
         headers: { ...buildHeaders(opts?.headers), 'Content-Type': 'application/json' },
         body: JSON.stringify({ query, variables }),
@@ -441,7 +434,7 @@ export function createCheckContext(options: CheckContextOptions): {
       url.searchParams.set(perPageParam, String(perPage));
 
       const items = await executeRequest<T[]>(() =>
-        fetch(url.toString(), { method: 'GET', headers: buildHeaders() }),
+        send(url.toString(), { method: 'GET', headers: buildHeaders() }),
       );
 
       if (!Array.isArray(items) || items.length === 0) break;
@@ -469,13 +462,14 @@ export function createCheckContext(options: CheckContextOptions): {
     const maxPages = opts?.maxPages ?? MAX_PAGES_DEFAULT;
     const results: T[] = [];
     let cursor: string | null = null;
+    const firstPageUrl = buildUrl(path, opts?.baseUrl, opts?.params).toString();
 
     for (let page = 0; page < maxPages; page++) {
       let fetchUrl: string;
 
       if (cursor && (cursor.startsWith('http://') || cursor.startsWith('https://'))) {
-        // Full URL cursor (e.g., Microsoft Graph @odata.nextLink) — follow directly
-        fetchUrl = cursor;
+        // Full URL cursor (e.g., Microsoft Graph @odata.nextLink): only on the first page's origin
+        fetchUrl = resolveNextPageUrl({ next: cursor, current: firstPageUrl });
       } else {
         const url = buildUrl(path, opts?.baseUrl, opts?.params);
         if (cursor) url.searchParams.set(cursorParam, cursor);
@@ -483,7 +477,7 @@ export function createCheckContext(options: CheckContextOptions): {
       }
 
       const response = await executeRequest<Record<string, unknown>>(() =>
-        fetch(fetchUrl, { method: 'GET', headers: buildHeaders() }),
+        send(fetchUrl, { method: 'GET', headers: buildHeaders() }),
       );
 
       const data = getNestedValue(response, dataPath);
@@ -505,11 +499,12 @@ export function createCheckContext(options: CheckContextOptions): {
   ): Promise<T[]> {
     const maxPages = opts?.maxPages ?? MAX_PAGES_DEFAULT;
     const results: T[] = [];
-    let nextUrl: string | null = buildUrl(path, opts?.baseUrl, opts?.params).toString();
+    const firstPageUrl = buildUrl(path, opts?.baseUrl, opts?.params).toString();
+    let nextUrl: string | null = firstPageUrl;
 
     for (let page = 0; page < maxPages && nextUrl; page++) {
       let response = await withRetry(() =>
-        fetch(nextUrl!, { method: 'GET', headers: buildHeaders() }),
+        send(nextUrl!, { method: 'GET', headers: buildHeaders() }),
       );
 
       if (response.status === 401 && onTokenRefresh) {
@@ -517,7 +512,7 @@ export function createCheckContext(options: CheckContextOptions): {
         if (newToken) {
           currentAccessToken = newToken;
           response = await withRetry(() =>
-            fetch(nextUrl!, { method: 'GET', headers: buildHeaders() }),
+            send(nextUrl!, { method: 'GET', headers: buildHeaders() }),
           );
         }
       }
@@ -530,7 +525,8 @@ export function createCheckContext(options: CheckContextOptions): {
       if (!Array.isArray(items) || items.length === 0) break;
 
       results.push(...items);
-      nextUrl = parseLinkHeader(response.headers.get('Link')).next ?? null;
+      const next = parseLinkHeader(response.headers.get('Link')).next;
+      nextUrl = next ? resolveNextPageUrl({ next, current: firstPageUrl }) : null;
     }
 
     return results;

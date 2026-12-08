@@ -16,6 +16,7 @@ import type {
 import { SyncEmployeeSchema, SyncDeviceSchema } from './types';
 import { evaluateCondition, evaluateOperator, resolvePath } from './expression-evaluator';
 import { interpolate, interpolateTemplate } from './template-engine';
+import { publicFetch } from '../runtime/public-fetch';
 
 /**
  * Converts a declarative CheckDefinition (JSON DSL) into an IntegrationCheck
@@ -635,8 +636,9 @@ async function executeCode(
   try {
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-    const fn = new AsyncFunction('ctx', 'scope', step.code);
-    await fn(ctx, scope);
+    // `fetch` is shadowed so code steps get the same destination policy as the ctx helpers.
+    const fn = new AsyncFunction('ctx', 'scope', 'fetch', step.code);
+    await fn(ctx, scope, publicFetch);
 
     // Log scope changes for debugging
     const scopeKeysAfter = Object.keys(scope);
