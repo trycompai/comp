@@ -183,6 +183,8 @@ export async function loadAzureContext(
   return { finding, accessToken, scope };
 }
 
+const AZURE_SUBSCRIPTION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Pre-flight: logs whether the token has write access on the subscription,
  * so a failing fix has a clear cause in the logs. Never changes access.
@@ -191,9 +193,13 @@ export async function logWriteAccess(params: {
   accessToken: string;
   subscriptionId: string;
 }): Promise<void> {
+  if (!AZURE_SUBSCRIPTION_ID.test(params.subscriptionId)) {
+    logger.warn('Skipping permission pre-flight: invalid subscription id');
+    return;
+  }
   try {
     const resp = await fetch(
-      `https://management.azure.com/subscriptions/${params.subscriptionId}/providers/Microsoft.Authorization/permissions?api-version=2022-04-01`,
+      `https://management.azure.com/subscriptions/${encodeURIComponent(params.subscriptionId)}/providers/Microsoft.Authorization/permissions?api-version=2022-04-01`,
       { headers: { Authorization: `Bearer ${params.accessToken}` } },
     );
     if (!resp.ok) {

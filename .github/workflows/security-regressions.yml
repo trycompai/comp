@@ -86,6 +86,7 @@ jobs:
           src/cloud-security/azure-command-policy.spec.ts
           src/cloud-security/azure-command-executor.spec.ts
           src/cloud-security/azure-remediation.service.spec.ts
+          src/cloud-security/azure-remediation-context.spec.ts
           src/cloud-security/remediation-plan-approval.spec.ts
           src/integration-platform/controllers/oauth-return-url.spec.ts
           src/integration-platform/controllers/oauth.controller.spec.ts
