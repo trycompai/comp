@@ -155,6 +155,8 @@ export const researchVendor = schemaTask({
             subprocessors,
             type_of_company: data.type_of_company,
             approved: false,
+            // Every caller researches a website a tenant chose.
+            tenantSubmitted: true,
           },
           update: {
             company_name: data.company_name,
@@ -166,6 +168,8 @@ export const researchVendor = schemaTask({
             service_level_agreement_url: data.service_level_agreement_url,
             security_page_url: data.security_overview_url,
             trust_page_url: data.trust_portal_url,
+            // The fields above now come from this crawl, whoever created the row.
+            tenantSubmitted: true,
           },
         });
       },

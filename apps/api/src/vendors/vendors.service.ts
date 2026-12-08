@@ -67,7 +67,12 @@ export class VendorsService {
   private readonly logger = new Logger(VendorsService.name);
 
   async searchGlobal(name: string) {
-    const whereClause = name.trim()
+    // A row whose name or website a tenant chose could claim to be "GitHub"
+    // while pointing elsewhere; other tenants see it only once approved.
+    const sharedOnly = {
+      OR: [{ tenantSubmitted: false }, { approved: true }],
+    };
+    const nameFilter = name.trim()
       ? {
           OR: [
             {
@@ -82,7 +87,7 @@ export class VendorsService {
       : {};
 
     const vendors = await db.globalVendors.findMany({
-      where: whereClause,
+      where: { AND: [sharedOnly, nameFilter] },
       take: 50,
       orderBy: { company_name: 'asc' },
     });

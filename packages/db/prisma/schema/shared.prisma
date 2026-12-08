@@ -101,6 +101,10 @@ model GlobalVendors {
   riskAssessmentUpdatedAt DateTime?
 
   approved  Boolean  @default(false)
+  // True when a tenant chose the row's name or website (onboarding custom
+  // vendors, research of a vendor's website, risk assessment of a tenant's
+  // vendor). Other tenants' name search shows such a row only once approved.
+  tenantSubmitted Boolean @default(false)
   createdAt DateTime @default(now())
 
   @@index([website])
