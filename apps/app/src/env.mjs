@@ -51,6 +51,7 @@ export const env = createEnv({
 
   client: {
     NEXT_PUBLIC_POSTHOG_KEY: z.string().optional(),
+    NEXT_PUBLIC_LOGO_DEV_TOKEN: z.string().optional(),
     NEXT_PUBLIC_POSTHOG_HOST: z.string().optional(),
     NEXT_PUBLIC_IS_DUB_ENABLED: z.string().optional(),
     NEXT_PUBLIC_API_URL: z.string().optional(),
@@ -81,6 +82,7 @@ export const env = createEnv({
     TRIGGER_API_URL: process.env.TRIGGER_API_URL,
     REVALIDATION_SECRET: process.env.REVALIDATION_SECRET,
     NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
+    NEXT_PUBLIC_LOGO_DEV_TOKEN: process.env.NEXT_PUBLIC_LOGO_DEV_TOKEN,
     NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
     VERCEL_ACCESS_TOKEN: process.env.VERCEL_ACCESS_TOKEN,
     VERCEL_TEAM_ID: process.env.VERCEL_TEAM_ID,

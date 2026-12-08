@@ -136,6 +136,10 @@ export { manifest as githubManifest } from './manifests/github';
 // Directory sync email include/exclude terms (Google Workspace, JumpCloud, checks)
 export { matchesSyncFilterTerms, parseSyncFilterTerms } from './sync-filter/email-exclusion-terms';
 
+// logo.dev URL builder (token from LOGO_DEV_TOKEN or NEXT_PUBLIC_LOGO_DEV_TOKEN)
+export { logoDevUrl } from './logo';
+export type { LogoDevUrlOptions } from './logo';
+
 // AWS credential helpers (used by frontend setup dialogs)
 export {
   awsRemediationScript,

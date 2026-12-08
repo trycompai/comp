@@ -36,6 +36,7 @@
  * is no logic duplication and both integrations stay in lockstep.
  */
 
+import { logoDevUrl } from '../../logo';
 import type { IntegrationManifest } from '../../types';
 import {
   branchProtectionCheck,
@@ -51,7 +52,9 @@ export const githubAppManifest: IntegrationManifest = {
   description:
     'Connect GitHub with secure, read-only access to the repositories you choose. Monitors repository security, branch protection, and organization settings.',
   category: 'Development',
-  logoUrl: 'https://img.logo.dev/github.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ',
+  get logoUrl() {
+    return logoDevUrl({ domain: 'github.com' });
+  },
   docsUrl: 'https://docs.trycomp.ai/integrations/github',
 
   // API configuration for the ctx.fetch helper (identical to the OAuth GitHub).

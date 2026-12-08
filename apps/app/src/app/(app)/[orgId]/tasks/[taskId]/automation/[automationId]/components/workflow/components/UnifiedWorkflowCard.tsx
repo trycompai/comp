@@ -1,5 +1,6 @@
 'use client';
 
+import { logoDevUrl } from '@trycompai/integration-platform';
 import { Card, CardContent, CardHeader, CardTitle } from '@trycompai/ui/card';
 import { Loader2, Play, Zap } from 'lucide-react';
 import Image from 'next/image';
@@ -81,10 +82,10 @@ export function UnifiedWorkflowCard({
           {(integrationsUsed?.length ? integrationsUsed : [{ link: 'trycomp.ai' }]).map(
             (integration) => (
               <div
-                key={`https://img.logo.dev/${integration.link}?token=pk_AZatYxV5QDSfWpRDaBxzRQ`}
+                key={integration.link}
               >
                 <Image
-                  src={`https://img.logo.dev/${integration.link}?token=pk_AZatYxV5QDSfWpRDaBxzRQ`}
+                  src={logoDevUrl({ domain: integration.link })}
                   alt={integration.link}
                   width={20}
                   height={20}

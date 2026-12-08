@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { logoDevUrl } from '@trycompai/integration-platform';
 import { AttachmentEntityType, Prisma, db } from '@db';
 import { AttachmentsService } from '../attachments/attachments.service';
 
@@ -69,7 +70,7 @@ export class AccessRevocationService {
         return {
           vendorId: vendor.id,
           vendorName: vendor.name,
-          logoUrl: vendor.logoUrl ?? (domain ? `https://img.logo.dev/${domain}?token=pk_X-1ZO13GSgeOoUrIuJ6GMQ&size=64` : null),
+          logoUrl: vendor.logoUrl ?? (domain ? logoDevUrl({ domain, size: 64 }) : null),
           revoked: !!revocation,
           revokedAt: revocation?.revokedAt ?? null,
           revokedBy: revocation?.revokedBy ?? null,

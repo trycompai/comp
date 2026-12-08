@@ -3,6 +3,7 @@
 import { ConnectIntegrationDialog } from '@/components/integrations/ConnectIntegrationDialog';
 import { useApi } from '@/hooks/use-api';
 import { usePermissions } from '@/hooks/use-permissions';
+import { logoDevUrl } from '@trycompai/integration-platform';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@trycompai/ui/card';
 import MultipleSelector from '@trycompai/ui/multiple-selector';
 import {
@@ -32,7 +33,7 @@ const CLOUD_PROVIDERS = [
     shortName: 'AWS',
     description: 'Scan AWS Security Hub for vulnerabilities and compliance issues',
     color: 'from-orange-500 to-yellow-600',
-    logoUrl: 'https://img.logo.dev/aws.amazon.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ',
+    logoUrl: logoDevUrl({ domain: 'aws.amazon.com' }),
     guideUrl: 'https://trycomp.ai/docs/cloud-tests/aws',
   },
   {
@@ -41,7 +42,7 @@ const CLOUD_PROVIDERS = [
     shortName: 'GCP',
     description: 'Monitor GCP Security Command Center for security findings',
     color: 'from-blue-500 to-cyan-600',
-    logoUrl: 'https://img.logo.dev/cloud.google.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ',
+    logoUrl: logoDevUrl({ domain: 'cloud.google.com' }),
     guideUrl: 'https://trycomp.ai/docs/cloud-tests/gcp',
   },
   {
@@ -50,7 +51,7 @@ const CLOUD_PROVIDERS = [
     shortName: 'Azure',
     description: 'Check Azure Security Center for compliance data',
     color: 'from-blue-600 to-indigo-700',
-    logoUrl: 'https://img.logo.dev/azure.microsoft.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ',
+    logoUrl: logoDevUrl({ domain: 'azure.microsoft.com' }),
     guideUrl: 'https://trycomp.ai/docs/cloud-tests/azure',
   },
 ];
@@ -417,10 +418,10 @@ export function EmptyState({
             }
             integrationLogoUrl={
               connectDialogProvider === 'gcp'
-                ? 'https://img.logo.dev/cloud.google.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ'
+                ? logoDevUrl({ domain: 'cloud.google.com' })
                 : connectDialogProvider === 'azure'
-                  ? 'https://img.logo.dev/azure.microsoft.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ'
-                  : 'https://img.logo.dev/aws.amazon.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ'
+                  ? logoDevUrl({ domain: 'azure.microsoft.com' })
+                  : logoDevUrl({ domain: 'aws.amazon.com' })
             }
             onConnected={() => {
               setShowConnectDialog(false);

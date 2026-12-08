@@ -1,3 +1,4 @@
+import { logoDevUrl } from '../../logo';
 import type { IntegrationManifest } from '../../types';
 import { environmentAliasesVariable } from '../environment-aliases';
 import {
@@ -23,8 +24,9 @@ export const azureManifest: IntegrationManifest = {
   description:
     'Read-only monitoring of security posture, identity, network, and compliance in Microsoft Azure',
   category: 'Cloud',
-  logoUrl:
-    'https://img.logo.dev/azure.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ',
+  get logoUrl() {
+    return logoDevUrl({ domain: 'azure.com' });
+  },
   docsUrl: 'https://docs.microsoft.com/en-us/azure/defender-for-cloud/',
   supportsMultipleConnections: true,
   isActive: true,

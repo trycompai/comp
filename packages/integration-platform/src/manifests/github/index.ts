@@ -5,6 +5,7 @@
  * branch protection, and organization settings.
  */
 
+import { logoDevUrl } from '../../logo';
 import type { IntegrationManifest } from '../../types';
 import { branchProtectionCheck } from './checks/branch-protection';
 import { codeScanningCheck } from './checks/code-scanning';
@@ -18,7 +19,9 @@ export const manifest: IntegrationManifest = {
   description:
     'Connect GitHub to monitor repository security, branch protection, and organization settings.',
   category: 'Development',
-  logoUrl: 'https://img.logo.dev/github.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ',
+  get logoUrl() {
+    return logoDevUrl({ domain: 'github.com' });
+  },
   docsUrl: 'https://docs.trycomp.ai/integrations/github',
 
   // API configuration for ctx.fetch helper

@@ -1,3 +1,4 @@
+import { logoDevUrl } from '../../logo';
 import type { IntegrationManifest } from '../../types';
 import { environmentAliasesVariable } from '../environment-aliases';
 import {
@@ -18,8 +19,9 @@ export const gcpManifest: IntegrationManifest = {
   description:
     'Read-only monitoring of IAM access, alerting and cloud tests in Google Cloud Platform',
   category: 'Cloud',
-  logoUrl:
-    'https://img.logo.dev/cloud.google.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ&format=png&retina=true',
+  get logoUrl() {
+    return logoDevUrl({ domain: 'cloud.google.com', format: 'png', retina: true });
+  },
   docsUrl: 'https://cloud.google.com/security-command-center/docs',
   isActive: true,
 
