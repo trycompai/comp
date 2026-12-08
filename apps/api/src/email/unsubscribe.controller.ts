@@ -38,10 +38,11 @@ export class UnsubscribeController {
     }
 
     // Verify HMAC token (timing-safe comparison)
-    const expectedToken = generateUnsubscribeToken(email);
+    const expectedToken = Buffer.from(generateUnsubscribeToken(email));
+    const actualToken = Buffer.from(token);
     const tokensMatch =
-      expectedToken.length === token.length &&
-      timingSafeEqual(Buffer.from(expectedToken), Buffer.from(token));
+      expectedToken.length === actualToken.length &&
+      timingSafeEqual(expectedToken, actualToken);
     if (!tokensMatch) {
       throw new BadRequestException('Invalid token');
     }
