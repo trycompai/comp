@@ -13,6 +13,11 @@ import { TaskNotifierService } from './task-notifier.service';
 import { checkAutoCompletePhases } from '../frameworks/frameworks-timeline.helper';
 import { TimelinesService } from '../timelines/timelines.service';
 import { isMemberOrgParticipant } from '../utils/org-participation';
+import {
+  getAssignableApprover,
+  scopeTaskApprover,
+  TASK_APPROVER_SELECT,
+} from './task-approver';
 
 function computeNextTaskReviewDate(
   frequency: TaskFrequency | null | undefined,
@@ -202,7 +207,7 @@ export class TasksService {
           include: {
             assignee: true,
             controls: { where: { archivedAt: null } },
-            approver: { include: { user: true } },
+            approver: { select: TASK_APPROVER_SELECT },
           },
         }),
         this.getActiveFrameworkNames(organizationId),
@@ -213,7 +218,7 @@ export class TasksService {
       }
 
       return {
-        ...task,
+        ...scopeTaskApprover({ task, organizationId }),
         description: filterDescriptionByFrameworks(
           task.description,
           activeFrameworkNames,
@@ -704,6 +709,12 @@ export class TasksService {
         }
         dataToUpdate.assigneeId =
           updateData.assigneeId === null ? null : updateData.assigneeId;
+      }
+      if (updateData.approverId) {
+        await getAssignableApprover({
+          approverId: updateData.approverId,
+          organizationId,
+        });
       }
       if (updateData.approverId !== undefined) {
         dataToUpdate.approverId =
@@ -1238,7 +1249,7 @@ export class TasksService {
     const task = await db.task.findFirst({
       where: { id: taskId, organizationId, archivedAt: null },
       include: {
-        approver: { include: { user: true } },
+        approver: { select: TASK_APPROVER_SELECT },
         assignee: { include: { user: true } },
       },
     });
@@ -1278,7 +1289,10 @@ export class TasksService {
           reviewDate: computeNextTaskReviewDate(task.frequency),
           previousStatus: null,
         },
-        include: { assignee: true, approver: true },
+        include: {
+          assignee: true,
+          approver: { select: TASK_APPROVER_SELECT },
+        },
       });
 
       const assigneeName = task.assignee
@@ -1326,7 +1340,7 @@ export class TasksService {
     const task = await db.task.findFirst({
       where: { id: taskId, organizationId, archivedAt: null },
       include: {
-        approver: { include: { user: true } },
+        approver: { select: TASK_APPROVER_SELECT },
         assignee: { include: { user: true } },
       },
     });
@@ -1373,7 +1387,10 @@ export class TasksService {
           approverId: null,
           approvedAt: null,
         },
-        include: { assignee: true, approver: true },
+        include: {
+          assignee: true,
+          approver: { select: TASK_APPROVER_SELECT },
+        },
       });
 
       const assigneeName = task.assignee

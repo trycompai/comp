@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { CommentEntityType } from '@db';
+import { CommentEntityType, db } from '@db';
 import type { Request } from 'express';
 import { auth } from '../auth/auth.server';
 import {
@@ -41,10 +41,11 @@ type GuardedRequest = AuthenticatedRequest & Request;
  *   2. Resolve the actual entityType from the request:
  *      - GET  → query string (`?entityType=finding`)
  *      - POST → request body (`{ entityType: "finding" }`)
- *      - PUT  / DELETE → fall back to the metadata's resource (commentId
- *        is opaque; resolving entityType would need a DB lookup which
- *        Phase 4 v1 explicitly defers — author-only editing keeps the
- *        existing task-permission gate in practice).
+ *      - PUT  / DELETE → the stored comment's entityType, looked up by
+ *        `:commentId` within the caller's organization, so a `task:update`
+ *        credential cannot change comments on findings, policies, vendors
+ *        or risks. An unknown id falls back to the metadata resource; the
+ *        service then answers "not found".
  *   3. Call better-auth's `hasPermission` with the resolved permission.
  */
 @Injectable()
@@ -67,7 +68,10 @@ export class CommentsPermissionGuard implements CanActivate {
 
     const fallback = required[0];
     const action = fallback.actions[0];
-    const resource = this.resolveEntityResource(request, fallback.resource);
+    const resource = await this.resolveEntityResource(
+      request,
+      fallback.resource,
+    );
     const requiredScope = `${resource}:${action}`;
 
     // API keys: scope must explicitly include `${resource}:${action}`.
@@ -133,10 +137,10 @@ export class CommentsPermissionGuard implements CanActivate {
     }
   }
 
-  private resolveEntityResource(
+  private async resolveEntityResource(
     request: GuardedRequest,
     fallback: string,
-  ): string {
+  ): Promise<string> {
     const method = request.method?.toUpperCase();
     let candidate: unknown;
     if (method === 'GET') {
@@ -145,6 +149,17 @@ export class CommentsPermissionGuard implements CanActivate {
     } else if (method === 'POST') {
       candidate = (request.body as Record<string, unknown> | undefined)
         ?.entityType;
+    } else if (method === 'PUT' || method === 'DELETE') {
+      const commentId = (
+        request.params as Record<string, unknown> | undefined
+      )?.commentId;
+      if (typeof commentId === 'string' && request.organizationId) {
+        const comment = await db.comment.findFirst({
+          where: { id: commentId, organizationId: request.organizationId },
+          select: { entityType: true },
+        });
+        candidate = comment?.entityType;
+      }
     }
 
     if (typeof candidate !== 'string') return fallback;
@@ -174,8 +189,13 @@ export class CommentsPermissionGuard implements CanActivate {
 
     // Spell the union-typed body out so zod 4 inside better-auth doesn't
     // reject the missing `permission` discriminator. Same gotcha as the
-    // standard PermissionGuard.
-    const body = { permissions, permission: undefined };
+    // standard PermissionGuard. organizationId: check roles in the request's
+    // validated organization, not the session's active one.
+    const body = {
+      permissions,
+      permission: undefined,
+      organizationId: request.organizationId || undefined,
+    };
     const result = await auth.api.hasPermission({ headers, body });
     return result.success === true;
   }

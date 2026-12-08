@@ -279,6 +279,7 @@ export class TaskManagementController {
       await this.attachmentsService.deleteAttachment(
         organizationId,
         attachmentId,
+        { entityType: 'task_item' },
       );
     } catch (error) {
       throw error;

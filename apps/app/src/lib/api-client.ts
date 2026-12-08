@@ -1,6 +1,7 @@
 'use client';
 
 import { env } from '@/env.mjs';
+import { organizationIdFromPath } from '@/lib/url-organization';
 
 interface ApiCallOptions extends Omit<RequestInit, 'headers'> {
   organizationId?: string;
@@ -11,6 +12,25 @@ export interface ApiResponse<T = unknown> {
   data?: T;
   error?: string;
   status: number;
+}
+
+/**
+ * Adds X-Organization-Id: the caller's organization, else one the caller put in
+ * `headers`, else the organization in the page URL (see url-organization.ts).
+ */
+function withOrganizationHeader({
+  headers,
+  organizationId,
+}: {
+  headers: Record<string, string>;
+  organizationId?: string;
+}): Record<string, string> {
+  if (organizationId) return { ...headers, 'X-Organization-Id': organizationId };
+  const named = Object.keys(headers).some((key) => key.toLowerCase() === 'x-organization-id');
+  const urlOrganizationId =
+    typeof window === 'undefined' ? undefined : organizationIdFromPath(window.location.pathname);
+  if (named || !urlOrganizationId) return headers;
+  return { ...headers, 'X-Organization-Id': urlOrganizationId };
 }
 
 /**
@@ -30,14 +50,10 @@ export class ApiClient {
   ): Promise<ApiResponse<T>> {
     const { organizationId, headers: customHeaders, ...fetchOptions } = options;
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...customHeaders,
-    };
-
-    if (organizationId) {
-      headers['X-Organization-Id'] = organizationId;
-    }
+    const headers = withOrganizationHeader({
+      headers: { 'Content-Type': 'application/json', ...customHeaders },
+      organizationId,
+    });
 
     try {
       const response = await fetch(`${this.baseUrl}${endpoint}`, {
@@ -85,13 +101,7 @@ export class ApiClient {
   ): Promise<Response> {
     const { organizationId, headers: customHeaders, ...fetchOptions } = options;
 
-    const headers: Record<string, string> = {
-      ...customHeaders,
-    };
-
-    if (organizationId) {
-      headers['X-Organization-Id'] = organizationId;
-    }
+    const headers = withOrganizationHeader({ headers: { ...customHeaders }, organizationId });
 
     return fetch(`${this.baseUrl}${endpoint}`, {
       credentials: 'include',

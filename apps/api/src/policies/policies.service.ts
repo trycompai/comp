@@ -11,6 +11,10 @@ import { AttachmentsService } from '../attachments/attachments.service';
 import { PolicyPdfRendererService } from '../trust-portal/policy-pdf-renderer.service';
 import { filterComplianceMembers } from '../utils/compliance-filters';
 import { isMemberOrgParticipant } from '../utils/org-participation';
+import {
+  assertPolicyMembersInOrg,
+  policyMemberDisplaySelect,
+} from './policy-member-guard';
 import { BUCKET_NAME, getSignedUrl, s3Client } from '../app/s3';
 import type { CreatePolicyDto } from './dto/create-policy.dto';
 import type { UpdatePolicyDto } from './dto/update-policy.dto';
@@ -262,11 +266,7 @@ export class PoliciesService {
           pendingVersionId: true,
           displayFormat: true,
           pdfUrl: true,
-          approver: {
-            include: {
-              user: true,
-            },
-          },
+          approver: { select: policyMemberDisplaySelect },
           currentVersion: {
             select: {
               id: true,
@@ -283,7 +283,11 @@ export class PoliciesService {
       }
 
       this.logger.log(`Retrieved policy: ${policy.name} (${id})`);
-      return policy;
+      const approver =
+        policy.approver?.organizationId === policy.organizationId
+          ? policy.approver
+          : null;
+      return { ...policy, approver };
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw error;
@@ -295,6 +299,11 @@ export class PoliciesService {
 
   async create(organizationId: string, createData: CreatePolicyDto) {
     try {
+      await assertPolicyMembersInOrg({
+        organizationId,
+        assigneeId: createData.assigneeId,
+        approverId: createData.approverId,
+      });
       if (createData.assigneeId) {
         const assignee = await db.member.findFirst({
           where: { id: createData.assigneeId, organizationId },
@@ -395,6 +404,19 @@ export class PoliciesService {
     updateData: UpdatePolicyDto,
   ) {
     try {
+      const current =
+        updateData.assigneeId || updateData.approverId
+          ? await db.policy.findFirst({
+              where: { id, organizationId },
+              select: { assigneeId: true, approverId: true },
+            })
+          : null;
+      await assertPolicyMembersInOrg({
+        organizationId,
+        assigneeId: updateData.assigneeId,
+        approverId: updateData.approverId,
+        current: current ?? undefined,
+      });
       // Prepare update data with special handling for status changes
       const updatePayload: Record<string, unknown> = { ...updateData };
 

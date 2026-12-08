@@ -5,6 +5,21 @@ jest.mock('./generate-embedding', () => ({
   generateEmbedding: jest.fn(),
   batchGenerateEmbeddings: jest.fn(),
 }));
+// Every policy referenced by these tests is live; liveness filtering itself is
+// covered in find-similar-live-sources.spec.ts.
+jest.mock('@db', () => {
+  const allRequested = ({ where }: { where: { id: { in: string[] } } }) =>
+    Promise.resolve(where.id.in.map((id) => ({ id })));
+  const none = () => Promise.resolve([]);
+  return {
+    db: {
+      policy: { findMany: allRequested },
+      context: { findMany: none },
+      knowledgeBaseDocument: { findMany: none },
+      securityQuestionnaireManualAnswer: { findMany: none },
+    },
+  };
+});
 
 import { vectorIndex } from './client';
 import {
@@ -82,8 +97,16 @@ describe('findSimilarContent: result cap (CS-594)', () => {
 
   it('still filters out chunks below the minimum similarity score', async () => {
     mockQuery.mockResolvedValue([
-      { id: 'good', score: 0.8, metadata: { sourceType: 'policy' } },
-      { id: 'noise', score: 0.1, metadata: { sourceType: 'policy' } },
+      {
+        id: 'good',
+        score: 0.8,
+        metadata: { sourceType: 'policy', sourceId: 'pol_0' },
+      },
+      {
+        id: 'noise',
+        score: 0.1,
+        metadata: { sourceType: 'policy', sourceId: 'pol_1' },
+      },
     ]);
 
     const results = await findSimilarContent(

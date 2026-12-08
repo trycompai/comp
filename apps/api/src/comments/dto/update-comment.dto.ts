@@ -36,9 +36,10 @@ export class UpdateCommentDto {
 
   @ApiProperty({
     description:
-      'User ID of the comment author (required for API key auth, ignored for JWT auth)',
+      'Deprecated and ignored: the acting user is resolved from the authenticated session, never from this field.',
     example: 'usr_abc123def456',
     required: false,
+    deprecated: true,
   })
   @IsOptional()
   @IsString()

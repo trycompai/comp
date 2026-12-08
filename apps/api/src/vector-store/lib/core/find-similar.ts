@@ -5,6 +5,12 @@ import {
   batchGenerateEmbeddings,
 } from './generate-embedding';
 import { logger } from '../../logger';
+import {
+  MAX_TOP_K,
+  queryIndex,
+  selectLiveResults,
+  type QueryResult,
+} from './select-live-results';
 
 export interface SimilarContentResult {
   id: string;
@@ -23,20 +29,6 @@ export interface SimilarContentResult {
   documentName?: string;
   manualAnswerQuestion?: string;
 }
-
-// Minimum similarity threshold - results below this are considered noise
-// Set to 0.2 for maximum recall while filtering obvious noise
-const MIN_SIMILARITY_SCORE = 0.2;
-
-// Maximum results to fetch from Upstash Vector (their limit is 1000, but 100 is practical)
-const MAX_TOP_K = 100;
-
-// Maximum distinct chunks returned to the answer generator. Upstash hands back up
-// to MAX_TOP_K candidates above the 0.2 noise floor, but feeding all of them to the
-// LLM floods "Show Sources" with every loosely matching policy (21-24 per question,
-// CS-594) and dilutes the prompt. Keep only the highest-scoring chunks. Mirrors the
-// app-side findSimilarContent limit used by the same auto-answer flow.
-const MAX_RESULTS = 5;
 
 /** Validate organization IDs with the shared vector-filter allowlist (GH-043/GH-103). */
 export function assertSafeOrganizationId(organizationId: string): void {
@@ -74,36 +66,14 @@ export async function findSimilarContent(
     // Generate embedding for the question
     const queryEmbedding = await generateEmbedding(question);
 
-    // Search in Upstash Vector with server-side organization filtering
-    // Fetch maximum results, then filter by score threshold
-    const results = await vectorIndex.query({
-      vector: queryEmbedding,
-      topK: MAX_TOP_K,
-      includeMetadata: true,
-      filter: organizationFilter(organizationId),
+    // Search in Upstash Vector with server-side organization filtering, then keep
+    // the highest-scoring chunks of live sources. Without the cap every chunk
+    // above the noise floor reaches the LLM and "Show Sources".
+    const results = await queryIndex({ vector: queryEmbedding, organizationId });
+    const [filteredResults] = await selectLiveResults({
+      organizationId,
+      queries: [{ vector: queryEmbedding, results }],
     });
-
-    // Filter by minimum similarity score, then keep only the highest-scoring
-    // chunks (results are returned sorted by score descending). Without this cap
-    // every chunk above the 0.2 noise floor reaches the LLM and "Show Sources".
-    const filteredResults: SimilarContentResult[] = results
-      .filter((result) => result.score >= MIN_SIMILARITY_SCORE)
-      .slice(0, MAX_RESULTS)
-      .map((result): SimilarContentResult => {
-        const metadata = result.metadata as any;
-        return {
-          id: String(result.id),
-          score: result.score,
-          content: metadata?.content || '',
-          sourceType: (metadata?.sourceType ||
-            'policy') as SimilarContentResult['sourceType'],
-          sourceId: metadata?.sourceId || '',
-          policyName: metadata?.policyName,
-          contextQuestion: metadata?.contextQuestion,
-          documentName: metadata?.documentName,
-          manualAnswerQuestion: metadata?.manualAnswerQuestion,
-        };
-      });
 
     logger.info('Vector search completed', {
       question: question.substring(0, 100),
@@ -182,15 +152,13 @@ export async function findSimilarContentBatch(
       embeddings.map(async (embedding, index) => {
         // Skip empty embeddings (from empty questions)
         if (!embedding || embedding.length === 0) {
-          return { index, results: [] };
+          return { index, results: [] as QueryResult[] };
         }
 
         try {
-          const results = await vectorIndex!.query({
+          const results = await queryIndex({
             vector: embedding,
-            topK: MAX_TOP_K,
-            includeMetadata: true,
-            filter: organizationFilter(organizationId),
+            organizationId,
           });
           return { index, results };
         } catch (error) {
@@ -199,39 +167,20 @@ export async function findSimilarContentBatch(
             question: questions[index]?.substring(0, 50),
             error: error instanceof Error ? error.message : 'Unknown error',
           });
-          return { index, results: [] };
+          return { index, results: [] as QueryResult[] };
         }
       }),
     );
     const queryTime = Date.now() - queryStartTime;
 
-    // Step 3: Filter and map results for each question
-    const allFilteredResults: SimilarContentResult[][] = questions.map(
-      () => [],
-    );
-
-    for (const { index, results } of queryResults) {
-      const filtered = results
-        .filter((result) => result.score >= MIN_SIMILARITY_SCORE)
-        .slice(0, MAX_RESULTS)
-        .map((result): SimilarContentResult => {
-          const metadata = result.metadata as any;
-          return {
-            id: String(result.id),
-            score: result.score,
-            content: metadata?.content || '',
-            sourceType: (metadata?.sourceType ||
-              'policy') as SimilarContentResult['sourceType'],
-            sourceId: metadata?.sourceId || '',
-            policyName: metadata?.policyName,
-            contextQuestion: metadata?.contextQuestion,
-            documentName: metadata?.documentName,
-            manualAnswerQuestion: metadata?.manualAnswerQuestion,
-          };
-        });
-
-      allFilteredResults[index] = filtered;
-    }
+    // Step 3: Keep each question's highest-scoring chunks of live sources
+    const allFilteredResults = await selectLiveResults({
+      organizationId,
+      queries: queryResults.map(({ index, results }) => ({
+        vector: embeddings[index] ?? [],
+        results,
+      })),
+    });
 
     const totalTime = Date.now() - startTime;
 

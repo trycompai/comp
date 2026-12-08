@@ -4,7 +4,13 @@ import { Reflector } from '@nestjs/core';
 
 // Mock @db before importing the guard so the Prisma client doesn't try to
 // initialize against a real DATABASE_URL in this unit-test env.
+const findCommentMock = jest.fn();
 jest.mock('@db', () => ({
+  db: {
+    comment: {
+      findFirst: (...args: unknown[]) => findCommentMock(...args),
+    },
+  },
   CommentEntityType: {
     task: 'task',
     vendor: 'vendor',
@@ -36,6 +42,9 @@ import { auth } from '../auth/auth.server';
 
 type MockRequest = {
   method: string;
+  params?: Record<string, string>;
+  organizationId?: string;
+  apiKeyScopes?: string[];
   query?: Record<string, unknown>;
   body?: Record<string, unknown>;
   headers: Record<string, string>;
@@ -69,6 +78,7 @@ function reflectorWith(resource: string, action: string): Reflector {
 describe('CommentsPermissionGuard', () => {
   beforeEach(() => {
     hasPermissionMock.mockReset();
+    findCommentMock.mockReset();
   });
 
   it('resolves entityType from POST body and checks finding:update when finding', async () => {
@@ -91,6 +101,25 @@ describe('CommentsPermissionGuard', () => {
     );
   });
 
+  it('checks roles in the organization the request acts on', async () => {
+    hasPermissionMock.mockResolvedValueOnce({ success: true });
+    const guard = new CommentsPermissionGuard(
+      reflectorWith('task', 'update'),
+    );
+    const context = makeContext({
+      method: 'POST',
+      organizationId: 'org_from_page_url',
+      body: { entityType: 'task' },
+      headers: { cookie: 'session=abc' },
+    });
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(hasPermissionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({ organizationId: 'org_from_page_url' }),
+      }),
+    );
+  });
+
   it('resolves entityType from GET query and checks finding:read when finding', async () => {
     hasPermissionMock.mockResolvedValueOnce({ success: true });
     const guard = new CommentsPermissionGuard(reflectorWith('task', 'read'));
@@ -109,24 +138,71 @@ describe('CommentsPermissionGuard', () => {
     );
   });
 
-  it('falls back to the metadata resource when entityType is missing (PUT)', async () => {
-    hasPermissionMock.mockResolvedValueOnce({ success: true });
-    const guard = new CommentsPermissionGuard(
-      reflectorWith('task', 'update'),
-    );
-    const context = makeContext({
-      method: 'PUT',
-      body: { content: 'edit' },
-      headers: { cookie: 'session=abc' },
-    });
-    await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(hasPermissionMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          permissions: { task: ['update'] },
+  describe.each(['PUT', 'DELETE'])('%s', (method) => {
+    function commentContext(extra: Partial<MockRequest> = {}) {
+      return makeContext({
+        method,
+        params: { commentId: 'cmt_1' },
+        // A body entityType must not influence PUT/DELETE resolution.
+        body: { entityType: 'task' },
+        headers: { cookie: 'session=abc' },
+        organizationId: 'org_123',
+        ...extra,
+      });
+    }
+
+    it('checks the stored comment entityType, looked up within the org', async () => {
+      findCommentMock.mockResolvedValueOnce({ entityType: 'finding' });
+      hasPermissionMock.mockResolvedValueOnce({ success: true });
+      const guard = new CommentsPermissionGuard(reflectorWith('task', 'update'));
+
+      await expect(guard.canActivate(commentContext())).resolves.toBe(true);
+      expect(findCommentMock).toHaveBeenCalledWith({
+        where: { id: 'cmt_1', organizationId: 'org_123' },
+        select: { entityType: true },
+      });
+      expect(hasPermissionMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            permissions: { finding: ['update'] },
+          }),
         }),
-      }),
+      );
+    });
+
+    it.each(['finding', 'policy', 'vendor', 'risk'])(
+      'rejects a task:update API key on a comment attached to a %s',
+      async (entityType) => {
+        findCommentMock.mockResolvedValueOnce({ entityType });
+        const guard = new CommentsPermissionGuard(
+          reflectorWith('task', 'update'),
+        );
+        const context = commentContext({
+          headers: {},
+          isApiKey: true,
+          apiKeyScopes: ['task:update', 'task:read'],
+        });
+
+        await expect(guard.canActivate(context)).rejects.toThrow(
+          ForbiddenException,
+        );
+      },
     );
+
+    it('falls back to the metadata resource when the comment is not in the org', async () => {
+      findCommentMock.mockResolvedValueOnce(null);
+      hasPermissionMock.mockResolvedValueOnce({ success: true });
+      const guard = new CommentsPermissionGuard(reflectorWith('task', 'update'));
+
+      await expect(guard.canActivate(commentContext())).resolves.toBe(true);
+      expect(hasPermissionMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            permissions: { task: ['update'] },
+          }),
+        }),
+      );
+    });
   });
 
   it('falls back to the metadata resource for unknown entityType values', async () => {

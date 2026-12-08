@@ -1,9 +1,7 @@
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { extractContentFromFile } from '@/trigger/vector-store/helpers/extract-content-from-file';
-import { vectorIndex } from '../core/client';
 import { batchUpsertEmbeddings } from '../core/upsert-embedding';
 import { chunkText } from '../utils/chunk-text';
-import { logger } from '../../logger';
 import type { ExistingEmbedding } from '../core/find-existing-embeddings';
 
 export type SourceType =
@@ -110,28 +108,6 @@ export function needsUpdate(
     existingEmbeddings.length === 0 ||
     existingEmbeddings.some((e) => !e.updatedAt || e.updatedAt < updatedAt)
   );
-}
-
-/**
- * Delete old embeddings by IDs
- */
-export async function deleteOldEmbeddings(
-  embeddings: ExistingEmbedding[],
-  logContext: Record<string, string>,
-): Promise<void> {
-  if (embeddings.length === 0 || !vectorIndex) {
-    return;
-  }
-
-  const idsToDelete = embeddings.map((e) => e.id);
-  try {
-    await vectorIndex.delete(idsToDelete);
-  } catch (error) {
-    logger.warn('Failed to delete old embeddings', {
-      ...logContext,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    });
-  }
 }
 
 /**

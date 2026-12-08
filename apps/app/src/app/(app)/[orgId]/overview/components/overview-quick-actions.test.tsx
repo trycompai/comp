@@ -11,6 +11,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({
     refresh: mockRefresh,
   }),
+  useParams: () => ({ orgId: 'org_page' }),
 }));
 
 vi.mock('sonner', () => ({
@@ -64,5 +65,21 @@ describe('usePublishAllPoliciesAction', () => {
 
     await waitFor(() => expect(mockRefresh).toHaveBeenCalledOnce());
     await waitFor(() => expect(publishButton).not.toBeDisabled());
+  });
+
+  it('publishes in the organization of the page URL', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<PublishAllButton />);
+    await user.click(screen.getByRole('button', { name: /publish all policies/i }));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/policies/publish-all',
+      expect.objectContaining({
+        headers: expect.objectContaining({ 'x-url-organization-id': 'org_page' }),
+      }),
+    );
   });
 });
