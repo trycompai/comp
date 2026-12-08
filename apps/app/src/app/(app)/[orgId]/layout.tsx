@@ -61,6 +61,7 @@ export default async function Layout({
       userId: session.user.id,
       organizationId: requestedOrgId,
       deactivated: false,
+      isActive: true,
     },
   });
 

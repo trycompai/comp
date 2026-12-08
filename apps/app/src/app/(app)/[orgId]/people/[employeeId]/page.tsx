@@ -6,6 +6,7 @@ import {
   trainingVideos as trainingVideosData,
 } from '@/lib/data/training-videos';
 import { getFleetInstance } from '@/lib/fleet';
+import { requireRoutePermission } from '@/lib/permissions.server';
 import { serverApi } from '@/lib/server-api-client';
 import type { EmployeeTrainingVideoCompletion, Member, User } from '@db';
 import { db } from '@db/server';
@@ -28,6 +29,8 @@ export default async function EmployeeDetailsPage({
   params: Promise<{ employeeId: string; orgId: string }>;
 }) {
   const { employeeId, orgId } = await params;
+  // Checked here, not only in the layouts: an RSC request can skip layouts.
+  await requireRoutePermission('people', orgId);
 
   const session = await auth.api.getSession({
     headers: await headers(),
@@ -43,10 +46,6 @@ export default async function EmployeeDetailsPage({
   const canEditMembers =
     currentUserMember?.role.includes('owner') || currentUserMember?.role.includes('admin') || false;
 
-  if (!orgId) {
-    redirect('/');
-  }
-
   const [
     policies,
     employeeTrainingVideos,
@@ -55,9 +54,9 @@ export default async function EmployeeDetailsPage({
     backgroundCheckRes,
     backgroundCheckBillingRes,
   ] = await Promise.all([
-    getPoliciesTasks(employeeId),
+    getPoliciesTasks(orgId),
     getTrainingVideos(employeeId),
-    getEmployee(employeeId),
+    getEmployee({ employeeId, orgId }),
     db.employeeTrainingVideoCompletion.findFirst({
       where: { memberId: employeeId, videoId: HIPAA_TRAINING_ID },
     }),
@@ -71,7 +70,15 @@ export default async function EmployeeDetailsPage({
   }
 
   const [organization, hipaaFramework] = await Promise.all([
-    db.organization.findUnique({ where: { id: orgId } }),
+    db.organization.findUnique({
+      where: { id: orgId },
+      select: {
+        id: true,
+        securityTrainingStepEnabled: true,
+        deviceAgentStepEnabled: true,
+        backgroundCheckStepEnabled: true,
+      },
+    }),
     db.frameworkInstance.findFirst({
       where: { organizationId: orgId, framework: { name: 'HIPAA' } },
       select: { id: true },
@@ -117,21 +124,12 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-const getEmployee = async (employeeId: string) => {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-
-  const organizationId = session?.session.activeOrganizationId;
-
-  if (!organizationId) {
-    redirect('/');
-  }
-
+// Keyed by the URL orgId, which the page verified with requireRoutePermission.
+const getEmployee = async ({ employeeId, orgId }: { employeeId: string; orgId: string }) => {
   const employee = await db.member.findFirst({
     where: {
       id: employeeId,
-      organizationId,
+      organizationId: orgId,
     },
     include: {
       user: true,
@@ -141,20 +139,10 @@ const getEmployee = async (employeeId: string) => {
   return employee;
 };
 
-const getPoliciesTasks = async (employeeId: string) => {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-
-  const organizationId = session?.session.activeOrganizationId;
-
-  if (!organizationId) {
-    redirect('/');
-  }
-
+const getPoliciesTasks = async (orgId: string) => {
   const policies = await db.policy.findMany({
     where: {
-      organizationId: organizationId,
+      organizationId: orgId,
       status: 'published',
       isRequiredToSign: true,
       isArchived: false,

@@ -4,6 +4,11 @@ import type { SyncEmployee } from '@trycompai/integration-platform';
 import { matchesSyncFilterTerms } from '@trycompai/integration-platform';
 import { BUILT_IN_ROLE_PERMISSIONS } from '@trycompai/auth';
 import type { ResolvedSyncEmployeeFilter } from './sync-employee-filter';
+import { deactivateAndCancelInvitations } from '../../people/utils/cancel-removed-member-invitations';
+import {
+  MemberValidator,
+  OTHER_ORGANIZATION_SKIP_REASON,
+} from '../../people/utils/member-validator';
 
 // ============================================================================
 // Types
@@ -198,6 +203,7 @@ export class GenericEmployeeSyncService {
 
       try {
         // Find or create User
+        let createdByThisSync = false;
         let existingUser = await db.user.findUnique({
           where: { email: normalizedEmail },
         });
@@ -210,6 +216,7 @@ export class GenericEmployeeSyncService {
               emailVerified: true,
             },
           });
+          createdByThisSync = true;
         }
 
         // Check if Member already exists in this org
@@ -275,6 +282,25 @@ export class GenericEmployeeSyncService {
                 : 'Already a member',
             });
           }
+          continue;
+        }
+
+        // A provider lists whatever addresses its admin adds, which proves
+        // nothing to someone active in another organization: they join only
+        // by accepting an invitation.
+        if (
+          !createdByThisSync &&
+          (await MemberValidator.belongsToOtherOrganization(
+            existingUser.id,
+            organizationId,
+          ))
+        ) {
+          results.skipped++;
+          results.details.push({
+            email: normalizedEmail,
+            status: 'skipped',
+            reason: OTHER_ORGANIZATION_SKIP_REASON,
+          });
           continue;
         }
 
@@ -375,13 +401,19 @@ export class GenericEmployeeSyncService {
 
       if (isSuspended || isRemoved) {
         try {
-          await db.member.update({
-            where: { id: member.id },
-            data: {
-              deactivated: true,
-              isActive: false,
-              offboardDate: member.offboardDate ?? new Date(),
-            },
+          await deactivateAndCancelInvitations({
+            organizationId,
+            userId: member.userId,
+            email: member.user.email,
+            deactivate: () =>
+              db.member.update({
+                where: { id: member.id },
+                data: {
+                  deactivated: true,
+                  isActive: false,
+                  offboardDate: member.offboardDate ?? new Date(),
+                },
+              }),
           });
           results.deactivated++;
           results.details.push({

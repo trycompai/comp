@@ -1,5 +1,5 @@
 import { hasPermission } from '@/lib/permissions';
-import { resolveUserPermissions } from '@/lib/permissions.server';
+import { requireRoutePermission, resolveUserPermissions } from '@/lib/permissions.server';
 import { auth } from '@/utils/auth';
 import { db } from '@db/server';
 import type { Metadata } from 'next';
@@ -17,6 +17,8 @@ import { PeopleSettings } from './settings/components/PeopleSettings';
 
 export default async function PeoplePage({ params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = await params;
+  // Checked here, not only in the layouts: an RSC request can skip layouts.
+  await requireRoutePermission('people', orgId);
 
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.session.activeOrganizationId) {
@@ -75,7 +77,7 @@ export default async function PeoplePage({ params }: { params: Promise<{ orgId: 
           />
         </Suspense>
       }
-      employeeTasksContent={<EmployeesOverview />}
+      employeeTasksContent={<EmployeesOverview organizationId={orgId} />}
       devicesContent={<DevicesTabContent isCurrentUserOwner={isCurrentUserOwner} />}
       orgChartContent={<OrgChartTabContent organizationId={orgId} />}
       findingsContent={null}

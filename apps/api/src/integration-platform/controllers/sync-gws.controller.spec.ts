@@ -7,9 +7,11 @@ import { CredentialVaultService } from '../services/credential-vault.service';
 import { OAuthCredentialsService } from '../services/oauth-credentials.service';
 import { IntegrationSyncLoggerService } from '../services/integration-sync-logger.service';
 import { GenericEmployeeSyncService } from '../services/generic-employee-sync.service';
+import { GenericDeviceSyncService } from '../services/generic-device-sync.service';
 import { DynamicIntegrationRepository } from '../repositories/dynamic-integration.repository';
 import { CheckRunRepository } from '../repositories/check-run.repository';
 import { db } from '@db';
+import { deactivateAndCancelInvitations } from '../../people/utils/cancel-removed-member-invitations';
 
 jest.mock('@db', () => ({
   db: {
@@ -22,6 +24,13 @@ jest.mock('@db', () => ({
       update: jest.fn(),
     },
   },
+}));
+
+jest.mock('../../people/utils/cancel-removed-member-invitations', () => ({
+  deactivateAndCancelInvitations: jest.fn(
+    async ({ deactivate }: { deactivate: () => Promise<unknown> }) =>
+      deactivate(),
+  ),
 }));
 
 jest.mock('../../auth/auth.server', () => ({
@@ -104,6 +113,7 @@ describe('SyncController - Google Workspace employees', () => {
           useValue: { logSync: jest.fn() },
         },
         { provide: GenericEmployeeSyncService, useValue: {} },
+        { provide: GenericDeviceSyncService, useValue: {} },
         { provide: DynamicIntegrationRepository, useValue: {} },
         { provide: CheckRunRepository, useValue: {} },
       ],
@@ -306,7 +316,7 @@ describe('SyncController - Google Workspace employees', () => {
       expect(result.skipped).toBe(0);
       expect(mockedDb.member.update).toHaveBeenCalledWith({
         where: { id: 'mem_back' },
-        data: { deactivated: false, isActive: true },
+        data: { deactivated: false, isActive: true, offboardDate: null },
       });
     });
 
@@ -396,6 +406,26 @@ describe('SyncController - Google Workspace employees', () => {
       });
       const detail = result.details.find((d) => d.email === 'sus@example.com');
       expect(detail?.reason).toBe('User is suspended in Google Workspace');
+    });
+
+    // A pending invitation to or from the offboarded member would let them
+    // back in, so the deactivation also cancels those.
+    it('cancels the pending invitations of a member it deactivates', async () => {
+      setupSync({
+        gwUsers: [makeGwUser('sus@example.com', { suspended: true })],
+      });
+      const member = makeMember('sus@example.com');
+      (mockedDb.member.findMany as jest.Mock).mockResolvedValue([member]);
+      (mockedDb.member.update as jest.Mock).mockResolvedValue({});
+
+      await controller.syncGoogleWorkspaceEmployees(orgId, connectionId);
+
+      expect(deactivateAndCancelInvitations).toHaveBeenCalledWith({
+        organizationId: orgId,
+        userId: member.userId,
+        email: 'sus@example.com',
+        deactivate: expect.any(Function),
+      });
     });
 
     it('should deactivate members deleted from Google Workspace', async () => {

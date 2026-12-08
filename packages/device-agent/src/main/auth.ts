@@ -10,6 +10,7 @@ import type {
   StoredAuth,
 } from '../shared/types';
 import { log } from './logger';
+import { chooseOrganizationsToReport } from './org-consent';
 import { clearAuth, getApiUrl, getPortalUrl, setAuth } from './store';
 
 /** How long to wait for the user to complete login in the browser */
@@ -214,10 +215,24 @@ async function fetchOrgsAndRegister(
     `Found ${orgsData.organizations.length} org(s): ${orgsData.organizations.map((o) => o.organizationName).join(', ')}`,
   );
 
-  // Register the device for EVERY organization
+  const chosen = chooseOrganizationsToReport({ userId, organizations: orgsData.organizations });
+
+  if (chosen.length === 0) {
+    log('User allowed reporting to no organization', 'WARN');
+    dialog.showMessageBoxSync({
+      type: 'info',
+      title: 'No Organization Selected',
+      message: 'This device is not reporting to any organization.',
+      detail: 'Sign in again to choose an organization to report to.',
+      buttons: ['OK'],
+    });
+    return null;
+  }
+
+  // Register the device for every organization the user allowed
   const registrations: OrgRegistration[] = [];
 
-  for (const org of orgsData.organizations) {
+  for (const org of chosen) {
     log(`Registering device for org: ${org.organizationName} (${org.organizationId})`);
 
     try {
@@ -280,7 +295,7 @@ function successPage(): string {
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background: #fafafa;">
   <div style="text-align: center; padding: 2rem;">
     <h2 style="color: #111; margin-bottom: 0.5rem;">Sign-in complete!</h2>
-    <p style="color: #666;">You can close this tab and return to the Comp AI agent.</p>
+    <p style="color: #666;">Return to the Comp AI agent to finish. It may ask which organizations this device can report to.</p>
   </div>
 </body>
 </html>`;

@@ -29,6 +29,10 @@ import { TRUSTED_LINKING_PROVIDERS } from './account-linking-policy';
 import { mcpOAuthBeforeHook } from './mcp-oauth-hooks';
 import { buildMcpOAuthPlugins } from './mcp-oauth-plugin';
 import { assertMembershipRouteAllowed } from './membership-route-policy';
+import {
+  assertMemberReadForRosterRoute,
+  redactRosterFromFullOrganization,
+} from './organization-roster-guard';
 import { adoptLegacyMagicLink } from './magic-link-compat';
 import { mapMicrosoftProfileToUser } from './microsoft-email';
 import {
@@ -335,6 +339,8 @@ export const auth = betterAuth({
                 members: {
                   some: {
                     userId: session.userId,
+                    deactivated: false,
+                    isActive: true,
                   },
                 },
               },
@@ -386,9 +392,15 @@ export const auth = betterAuth({
       assertAuthRequestAllowed({ path: ctx.path, body: ctx.body });
       await assertEmailChangeLinkOwner(ctx);
       await adoptLegacyMagicLink(ctx);
+      // better-auth shows the roster and invitations to every member,
+      // including portal-only roles without member:read.
+      await assertMemberReadForRosterRoute(ctx);
       return mcpOAuthBeforeHook(ctx);
     }),
     after: createAuthMiddleware(async (ctx) => {
+      const redactedOrganization = await redactRosterFromFullOrganization(ctx);
+      if (redactedOrganization) return ctx.json(redactedOrganization);
+
       if (!ctx.path.startsWith('/admin/')) return;
 
       const session = ctx.context?.session;

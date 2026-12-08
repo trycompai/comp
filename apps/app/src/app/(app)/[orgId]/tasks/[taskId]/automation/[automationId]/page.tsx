@@ -1,3 +1,4 @@
+import { requireRoutePermission } from '@/lib/permissions.server';
 import { db } from '@db/server';
 import { ArrowLeft, Locked } from '@trycompai/design-system/icons';
 import Link from 'next/link';
@@ -14,6 +15,8 @@ export default async function Page({
   params: Promise<{ taskId: string; orgId: string; automationId: string }>;
 }) {
   const { taskId, orgId, automationId } = await params;
+  // Checked here, not only in the layouts: an RSC request can skip layouts.
+  await requireRoutePermission('tasks', orgId);
 
   const task = await db.task.findUnique({
     where: {

@@ -46,6 +46,12 @@ import { DynamicIntegrationRepository } from '../repositories/dynamic-integratio
 import { CheckRunRepository } from '../repositories/check-run.repository';
 import { createCheckContext } from '@trycompai/integration-platform';
 import { filterUsersByOrgUnits } from './sync-ou-filter';
+import { isProtectedFromSyncDeactivation } from './sync-member-guards';
+import { deactivateAndCancelInvitations } from '../../people/utils/cancel-removed-member-invitations';
+import {
+  MemberValidator,
+  OTHER_ORGANIZATION_SKIP_REASON,
+} from '../../people/utils/member-validator';
 
 interface GoogleWorkspaceUser {
   id: string;
@@ -532,9 +538,15 @@ export class SyncController {
 
       if (isExcluded) {
         try {
-          await db.member.update({
-            where: { id: member.id },
-            data: { deactivated: true, isActive: false },
+          await deactivateAndCancelInvitations({
+            organizationId,
+            userId: member.userId,
+            email: member.user.email,
+            deactivate: () =>
+              db.member.update({
+                where: { id: member.id },
+                data: { deactivated: true, isActive: false },
+              }),
           });
           results.deactivated++;
           results.details.push({
@@ -556,9 +568,15 @@ export class SyncController {
 
       if (isSuspended || isDeleted) {
         try {
-          await db.member.update({
-            where: { id: member.id },
-            data: { deactivated: true, isActive: false },
+          await deactivateAndCancelInvitations({
+            organizationId,
+            userId: member.userId,
+            email: member.user.email,
+            deactivate: () =>
+              db.member.update({
+                where: { id: member.id },
+                data: { deactivated: true, isActive: false },
+              }),
           });
           results.deactivated++;
           results.details.push({
@@ -943,6 +961,21 @@ export class SyncController {
             });
           }
         } else {
+          if (
+            existingUser &&
+            (await MemberValidator.belongsToOtherOrganization(
+              userId,
+              organizationId,
+            ))
+          ) {
+            results.skipped++;
+            results.details.push({
+              email,
+              status: 'skipped',
+              reason: OTHER_ORGANIZATION_SKIP_REASON,
+            });
+            continue;
+          }
           const ripplingParsed = worker.start_date ? new Date(worker.start_date) : null;
           const ripplingOnboardDate = ripplingParsed && !isNaN(ripplingParsed.getTime()) ? ripplingParsed : undefined;
           await db.member.create({
@@ -978,15 +1011,25 @@ export class SyncController {
         continue;
       }
 
+      if (isProtectedFromSyncDeactivation(member.role)) {
+        continue;
+      }
+
       if (!activeEmails.has(memberEmail)) {
         const isInactive = inactiveEmails.has(memberEmail);
         const reason = isInactive
           ? 'Employee is inactive in Rippling'
           : 'Employee was removed from Rippling';
 
-        await db.member.update({
-          where: { id: member.id },
-          data: { deactivated: true, isActive: false },
+        await deactivateAndCancelInvitations({
+          organizationId,
+          userId: member.userId,
+          email: member.user.email,
+          deactivate: () =>
+            db.member.update({
+              where: { id: member.id },
+              data: { deactivated: true, isActive: false },
+            }),
         });
         results.deactivated++;
         results.details.push({
@@ -1454,6 +1497,26 @@ export class SyncController {
           continue;
         }
 
+        // JumpCloud lists whatever addresses its admin adds, which proves
+        // nothing to someone active in another organization: they join only
+        // by accepting an invitation.
+        if (
+          existingUser &&
+          (await MemberValidator.belongsToOtherOrganization(
+            userId,
+            organizationId,
+          ))
+        ) {
+          results.skipped++;
+          results.details.push({
+            email: normalizedEmail,
+            status: 'skipped',
+            reason: OTHER_ORGANIZATION_SKIP_REASON,
+            devices: deviceDetails,
+          });
+          continue;
+        }
+
         // Create member - always as employee, admins can be promoted manually
         const jcParsed = jcUser.created ? new Date(jcUser.created) : null;
         const jcOnboardDate = jcParsed && !isNaN(jcParsed.getTime()) ? jcParsed : undefined;
@@ -1531,9 +1594,15 @@ export class SyncController {
 
       if (isSuspended || isDeleted) {
         try {
-          await db.member.update({
-            where: { id: member.id },
-            data: { deactivated: true, isActive: false },
+          await deactivateAndCancelInvitations({
+            organizationId,
+            userId: member.userId,
+            email: member.user.email,
+            deactivate: () =>
+              db.member.update({
+                where: { id: member.id },
+                data: { deactivated: true, isActive: false },
+              }),
           });
           results.deactivated++;
           results.details.push({
