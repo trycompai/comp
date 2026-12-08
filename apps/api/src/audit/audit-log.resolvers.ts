@@ -2,13 +2,17 @@ import { db } from '@db';
 import { RESOURCE_TO_PRISMA_MODEL } from './audit-log.constants';
 import type { ChangesRecord, RelationMappingResult } from './audit-log.utils';
 
-export async function resolveMemberNames(
-  memberIds: string[],
-): Promise<Record<string, string>> {
+export async function resolveMemberNames({
+  memberIds,
+  organizationId,
+}: {
+  memberIds: string[];
+  organizationId: string;
+}): Promise<Record<string, string>> {
   if (memberIds.length === 0) return {};
   try {
     const members = await db.member.findMany({
-      where: { id: { in: memberIds } },
+      where: { id: { in: memberIds }, organizationId },
       select: { id: true, user: { select: { name: true } } },
     });
     const map: Record<string, string> = {};
