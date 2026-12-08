@@ -7,6 +7,7 @@ import {
 } from '../core/find-existing-embeddings';
 import { assertSafeOrganizationId } from '../core/find-similar';
 import { batchUpsertEmbeddings } from '../core/upsert-embedding';
+import { deleteOrphanedOrganizationEmbeddings } from '../core/delete-embeddings';
 import { logger } from '../../logger';
 import { syncPolicies, fetchPolicies } from './sync-policies';
 import { syncContextEntries, fetchContextEntries } from './sync-context';
@@ -98,10 +99,7 @@ async function performSync(organizationId: string): Promise<void> {
     );
 
     // Step 6: Delete orphaned embeddings
-    const orphanedDeleted = await deleteOrphanedEmbeddings(
-      organizationId,
-      existingEmbeddings,
-    );
+    const orphanedDeleted = await deleteOrphanedEmbeddings(organizationId);
 
     // Step 7: Verify embeddings are queryable (handles Upstash eventual consistency)
     // Only verify if we actually created or updated any embeddings
@@ -383,59 +381,37 @@ async function syncManualAnswers(
 }
 
 /**
- * Delete orphaned embeddings (sources that no longer exist in DB)
+ * Delete every embedding whose source is no longer live: deleted KB documents
+ * and context entries, and archived or unpublished policies. Manual answers are
+ * deleted by exact id when removed and are written outside this sync, so the
+ * sweep leaves them alone.
  */
 async function deleteOrphanedEmbeddings(
   organizationId: string,
-  existingEmbeddings: Map<string, ExistingEmbedding[]>,
 ): Promise<number> {
-  // Fetch current DB IDs
-  const [policies, contextEntries, manualAnswers, kbDocuments] =
-    await Promise.all([
-      fetchPolicies(organizationId),
-      fetchContextEntries(organizationId),
-      db.securityQuestionnaireManualAnswer.findMany({
-        where: { organizationId },
-        select: { id: true },
-      }),
-      fetchKnowledgeBaseDocuments(organizationId),
-    ]);
+  // Fetch live source IDs right before the sweep so newly created sources are kept
+  const [policies, contextEntries, kbDocuments] = await Promise.all([
+    fetchPolicies(organizationId),
+    fetchContextEntries(organizationId),
+    fetchKnowledgeBaseDocuments(organizationId),
+  ]);
 
-  const dbPolicyIds = new Set(policies.map((p) => p.id));
-  const dbContextIds = new Set(contextEntries.map((c) => c.id));
-  const dbManualAnswerIds = new Set(manualAnswers.map((ma) => ma.id));
-  const dbKbDocIds = new Set(kbDocuments.map((d) => d.id));
-
-  let orphanedDeleted = 0;
-
-  for (const [sourceId, embeddings] of existingEmbeddings.entries()) {
-    const sourceType = embeddings[0]?.sourceType;
-    if (!sourceType) continue;
-
-    const shouldExist =
-      (sourceType === 'policy' && dbPolicyIds.has(sourceId)) ||
-      (sourceType === 'context' && dbContextIds.has(sourceId)) ||
-      (sourceType === 'manual_answer' && dbManualAnswerIds.has(sourceId)) ||
-      (sourceType === 'knowledge_base_document' && dbKbDocIds.has(sourceId));
-
-    if (!shouldExist && vectorIndex) {
-      const idsToDelete = embeddings.map((e) => e.id);
-      try {
-        await vectorIndex.delete(idsToDelete);
-        orphanedDeleted += idsToDelete.length;
-        logger.info('Deleted orphaned embeddings', {
-          sourceId,
-          sourceType,
-          deletedCount: idsToDelete.length,
-        });
-      } catch (error) {
-        logger.warn('Failed to delete orphaned embeddings', {
-          sourceId,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        });
-      }
-    }
+  try {
+    return await deleteOrphanedOrganizationEmbeddings({
+      organizationId,
+      liveSourceIds: {
+        policy: policies.map((p) => p.id),
+        context: contextEntries.map((c) => c.id),
+        knowledge_base_document: kbDocuments.map((d) => d.id),
+      },
+    });
+  } catch (error) {
+    // Retrieval also drops chunks of non-live sources, so a failed sweep does
+    // not expose removed content; log it and let the next sync retry.
+    logger.error('Failed to delete orphaned embeddings', {
+      organizationId,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+    return 0;
   }
-
-  return orphanedDeleted;
 }

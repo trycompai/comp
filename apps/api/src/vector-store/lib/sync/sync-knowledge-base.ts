@@ -1,9 +1,6 @@
 import { db } from '@db';
-import { vectorIndex } from '../core/client';
-import {
-  findEmbeddingsForSource,
-  type ExistingEmbedding,
-} from '../core/find-existing-embeddings';
+import type { ExistingEmbedding } from '../core/find-existing-embeddings';
+import { deleteSourceEmbeddings } from '../core/delete-embeddings';
 import { logger } from '../../logger';
 import {
   extractContentFromS3Document,
@@ -70,36 +67,6 @@ async function updateDocumentStatus(
   }
 }
 
-/**
- * Delete existing embeddings for a document
- */
-async function deleteExistingDocumentEmbeddings(
-  documentId: string,
-  organizationId: string,
-): Promise<void> {
-  const existingDocEmbeddings = await findEmbeddingsForSource(
-    documentId,
-    'knowledge_base_document',
-    organizationId,
-  );
-
-  if (existingDocEmbeddings.length > 0 && vectorIndex) {
-    const idsToDelete = existingDocEmbeddings.map((e) => e.id);
-    try {
-      await vectorIndex.delete(idsToDelete);
-      logger.info('Deleted existing embeddings', {
-        documentId,
-        deletedCount: idsToDelete.length,
-      });
-    } catch (error) {
-      logger.warn('Failed to delete existing embeddings', {
-        documentId,
-        error: error instanceof Error ? error.message : 'Unknown error',
-      });
-    }
-  }
-}
-
 interface ProcessDocumentResult {
   status: 'processed' | 'failed';
   lastEmbeddingId: string | null;
@@ -136,8 +103,12 @@ async function processSingleDocument(
     return { status: 'failed', lastEmbeddingId: null };
   }
 
-  // Delete existing embeddings
-  await deleteExistingDocumentEmbeddings(document.id, organizationId);
+  // Delete every existing chunk before re-embedding
+  await deleteSourceEmbeddings({
+    organizationId,
+    sourceType: 'knowledge_base_document',
+    sourceId: document.id,
+  });
 
   // Create new embeddings
   const chunkItems = createChunkItems(

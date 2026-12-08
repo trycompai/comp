@@ -1041,7 +1041,10 @@ describe('TasksController', () => {
       );
       expect(
         mockAttachmentsService.getAttachmentDownloadUrl,
-      ).toHaveBeenCalledWith(orgId, 'att_1');
+      ).toHaveBeenCalledWith(orgId, 'att_1', {
+        entityType: 'task',
+        entityId: 'tsk_1',
+      });
       expect(result).toEqual(downloadResult);
     });
   });
@@ -1068,10 +1071,12 @@ describe('TasksController', () => {
       expect(mockAttachmentsService.getAttachmentById).toHaveBeenCalledWith(
         orgId,
         'att_1',
+        { entityType: 'task', entityId: 'tsk_1' },
       );
       expect(mockAttachmentsService.deleteAttachment).toHaveBeenCalledWith(
         orgId,
         'att_1',
+        { entityType: 'task', entityId: 'tsk_1' },
       );
       expect(result).toEqual({
         success: true,

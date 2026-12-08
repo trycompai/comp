@@ -69,6 +69,7 @@ export default async function PortalCompanyFormPage({
     const apiHeaders = {
       'Content-Type': 'application/json',
       Cookie: cookie,
+      'X-Organization-Id': orgId,
     };
 
     try {

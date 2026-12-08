@@ -1,10 +1,11 @@
 import { db } from '@db';
+import { LIVE_POLICY_WHERE } from '../core/filter-live-sources';
+import { deleteSourceEmbeddings } from '../core/delete-embeddings';
 import { extractTextFromPolicy } from '../utils/extract-policy-text';
 import { logger } from '../../logger';
 import type { ExistingEmbedding } from '../core/find-existing-embeddings';
 import {
   needsUpdate,
-  deleteOldEmbeddings,
   createChunkItems,
   upsertChunks,
   initSyncStats,
@@ -30,12 +31,7 @@ export async function fetchPolicies(
   organizationId: string,
 ): Promise<PolicyData[]> {
   const policies = await db.policy.findMany({
-    where: {
-      organizationId,
-      status: 'published',
-      isArchived: false,
-      archivedAt: null,
-    },
+    where: { organizationId, ...LIVE_POLICY_WHERE },
     select: {
       id: true,
       name: true,
@@ -82,8 +78,13 @@ async function syncSinglePolicy(
     return { status: 'skipped', lastEmbeddingId: null };
   }
 
-  // Delete old embeddings if they exist
-  await deleteOldEmbeddings(existingEmbeddings, { policyId: policy.id });
+  // Delete every old chunk (the existing list is best-effort, and a shorter
+  // text would otherwise leave stale trailing chunks behind)
+  await deleteSourceEmbeddings({
+    organizationId,
+    sourceType: 'policy',
+    sourceId: policy.id,
+  });
 
   // Create new embeddings
   const policyText = extractTextFromPolicy(

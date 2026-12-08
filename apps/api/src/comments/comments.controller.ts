@@ -5,10 +5,12 @@ import {
   Controller,
   Delete,
   Get,
+  Logger,
   Param,
   Post,
   Put,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -20,11 +22,16 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
+import { ActingUserResolver } from '../auth/acting-user.service';
 import { AuthContext, OrganizationId } from '../auth/auth-context.decorator';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { RequirePermission } from '../auth/require-permission.decorator';
-import type { AuthContext as AuthContextType } from '../auth/types';
+import type {
+  AuthContext as AuthContextType,
+  AuthenticatedRequest,
+} from '../auth/types';
 import { CommentsPermissionGuard } from './comments-permission.guard';
+import { credentialAuthorId } from './comment-moderation';
 import { CommentsService } from './comments.service';
 import { CommentResponseDto } from './dto/comment-responses.dto';
 import { CreateCommentDto } from './dto/create-comment.dto';
@@ -39,7 +46,39 @@ import { UpdateCommentDto } from './dto/update-comment.dto';
 @UseGuards(HybridAuthGuard, CommentsPermissionGuard)
 @ApiSecurity('apikey')
 export class CommentsController {
-  constructor(private readonly commentsService: CommentsService) {}
+  private readonly logger = new Logger(CommentsController.name);
+
+  constructor(
+    private readonly commentsService: CommentsService,
+    private readonly actingUser: ActingUserResolver,
+  ) {}
+
+  private warnIgnoredUserId({
+    route,
+    userId,
+    authContext,
+  }: {
+    route: string;
+    userId: string | undefined;
+    authContext: AuthContextType;
+  }): void {
+    if (!userId) return;
+    this.logger.warn(
+      `Ignoring deprecated userId in ${route} body (authType: ${authContext.authType}). The acting user is resolved from the credential.`,
+    );
+  }
+
+  private async authorIdOf(params: {
+    req: AuthenticatedRequest;
+    organizationId: string;
+    authContext: AuthContextType;
+  }): Promise<string | undefined> {
+    if (params.authContext.authType !== 'api-key') {
+      return credentialAuthorId({ authContext: params.authContext });
+    }
+    const acting = await this.actingUser.resolve(params.req, params.organizationId);
+    return credentialAuthorId({ authContext: params.authContext, acting });
+  }
 
   @Get()
   @RequirePermission('task', 'read')
@@ -80,7 +119,8 @@ export class CommentsController {
   @RequirePermission('task', 'update')
   @ApiOperation({
     summary: 'Create a new comment',
-    description: 'Create a comment on an entity with optional file attachments',
+    description:
+      'Create a comment with optional attachments. The author comes from the credential: the signed-in user, or an API key creator (else the org owner). Body userId is ignored.',
   })
   @ApiResponse({
     status: 201,
@@ -90,30 +130,25 @@ export class CommentsController {
   async createComment(
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
+    @Req() req: AuthenticatedRequest,
     @Body() createCommentDto: CreateCommentDto,
   ): Promise<CommentResponseDto> {
-    // For API key auth, userId must be provided in the request body
-    // For JWT auth, userId comes from the authenticated session
-    let userId: string;
-    if (authContext.isApiKey) {
-      // For API key auth, userId must be provided in the DTO
-      if (!createCommentDto.userId) {
-        throw new BadRequestException(
-          'User ID is required when using API key authentication. Provide userId in the request body.',
-        );
-      }
-      userId = createCommentDto.userId;
-    } else {
-      // For JWT auth, use the authenticated user's ID
-      if (!authContext.userId) {
-        throw new BadRequestException('User ID is required');
-      }
-      userId = authContext.userId;
+    this.warnIgnoredUserId({
+      route: 'POST /v1/comments',
+      userId: createCommentDto.userId,
+      authContext,
+    });
+
+    const acting = await this.actingUser.resolve(req, organizationId);
+    if (!acting.userId) {
+      throw new BadRequestException(
+        'Cannot attribute this comment: your organization must have at least one active user with the "owner" role.',
+      );
     }
 
     return await this.commentsService.createComment(
       organizationId,
-      userId,
+      acting.userId,
       createCommentDto,
     );
   }
@@ -122,7 +157,8 @@ export class CommentsController {
   @RequirePermission('task', 'update')
   @ApiOperation({
     summary: 'Update a comment',
-    description: 'Update the content of an existing comment (author only)',
+    description:
+      'Edit your own comment. Only the author can edit: the signed-in user, or for an API key the user its comments are attributed to. Body userId is ignored.',
   })
   @ApiParam({
     name: 'commentId',
@@ -137,32 +173,20 @@ export class CommentsController {
   async updateComment(
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
+    @Req() req: AuthenticatedRequest,
     @Param('commentId') commentId: string,
     @Body() updateCommentDto: UpdateCommentDto,
   ): Promise<CommentResponseDto> {
-    // For API key auth, userId must be provided in the request body
-    // For JWT auth, userId comes from the authenticated session
-    let userId: string;
-    if (authContext.isApiKey) {
-      // For API key auth, userId must be provided in the DTO
-      if (!updateCommentDto.userId) {
-        throw new BadRequestException(
-          'User ID is required when using API key authentication. Provide userId in the request body.',
-        );
-      }
-      userId = updateCommentDto.userId;
-    } else {
-      // For JWT auth, use the authenticated user's ID
-      if (!authContext.userId) {
-        throw new BadRequestException('User ID is required');
-      }
-      userId = authContext.userId;
-    }
+    this.warnIgnoredUserId({
+      route: 'PUT /v1/comments',
+      userId: updateCommentDto.userId,
+      authContext,
+    });
 
     return await this.commentsService.updateComment(
       organizationId,
       commentId,
-      userId,
+      await this.authorIdOf({ req, organizationId, authContext }),
       updateCommentDto.content,
       updateCommentDto.contextUrl,
     );
@@ -172,7 +196,8 @@ export class CommentsController {
   @RequirePermission('task', 'update')
   @ApiOperation({
     summary: 'Delete a comment',
-    description: 'Delete a comment and all its attachments (author only)',
+    description:
+      'Delete a comment and its attachments. The author can delete it (as for edits); deleting another member\'s comment needs an API key with organization:update.',
   })
   @ApiParam({
     name: 'commentId',
@@ -187,8 +212,9 @@ export class CommentsController {
         userId: {
           type: 'string',
           description:
-            'User ID of the comment author (required for API key auth, ignored for JWT auth)',
+            'Deprecated and ignored: the acting user is resolved from the credential.',
           example: 'usr_abc123def456',
+          deprecated: true,
         },
       },
     },
@@ -244,29 +270,22 @@ export class CommentsController {
   async deleteComment(
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
+    @Req() req: AuthenticatedRequest,
     @Param('commentId') commentId: string,
     @Body() deleteDto: DeleteCommentDto,
   ): Promise<{ success: boolean; deletedCommentId: string; message: string }> {
-    // For API key auth, userId must be provided in the request body
-    // For JWT auth, userId comes from the authenticated session
-    let userId: string;
-    if (authContext.isApiKey) {
-      // For API key auth, userId must be provided in the request body
-      if (!deleteDto.userId) {
-        throw new BadRequestException(
-          'User ID is required when using API key authentication. Provide userId in the request body.',
-        );
-      }
-      userId = deleteDto.userId;
-    } else {
-      // For JWT auth, use the authenticated user's ID
-      if (!authContext.userId) {
-        throw new BadRequestException('User ID is required');
-      }
-      userId = authContext.userId;
-    }
+    this.warnIgnoredUserId({
+      route: 'DELETE /v1/comments',
+      userId: deleteDto.userId,
+      authContext,
+    });
 
-    await this.commentsService.deleteComment(organizationId, commentId, userId);
+    await this.commentsService.deleteComment(
+      organizationId,
+      commentId,
+      await this.authorIdOf({ req, organizationId, authContext }),
+      authContext,
+    );
 
     return {
       success: true,

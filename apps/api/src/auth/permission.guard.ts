@@ -244,7 +244,14 @@ export class PermissionGuard implements CanActivate {
     // property check (only applied to fresh object literals) doesn't
     // reject the extra `permission` key — the runtime accepts the wider
     // shape per the union schema.
-    const body = { permissions, permission: undefined };
+    // Pass the organization HybridAuthGuard validated for this request (it
+    // can come from the page URL header), so roles are read from that
+    // membership and not from the session's active organization.
+    const body = {
+      permissions,
+      permission: undefined,
+      organizationId: request.organizationId || undefined,
+    };
     const result = await auth.api.hasPermission({ headers, body });
 
     return result.success === true;

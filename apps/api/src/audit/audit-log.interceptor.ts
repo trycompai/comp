@@ -125,6 +125,7 @@ export class AuditLogInterceptor implements NestInterceptor {
       requestBody,
       entityId,
       isUpdate ? Object.keys(requestBody) : null,
+      organizationId,
     ).catch((err) => {
       this.logger.error(
         'Audit preflight failed, proceeding without pre-flight data',
@@ -320,6 +321,7 @@ export class AuditLogInterceptor implements NestInterceptor {
     requestBody: Record<string, unknown> | undefined,
     entityId: string | undefined,
     updateFieldNames: string[] | null,
+    organizationId: string,
   ) {
     const previousValues =
       updateFieldNames && entityId
@@ -335,7 +337,10 @@ export class AuditLogInterceptor implements NestInterceptor {
         if (typeof prevVal === 'string' && prevVal) memberIds.add(prevVal);
       }
     }
-    const memberNames = await resolveMemberNames([...memberIds]);
+    const memberNames = await resolveMemberNames({
+      memberIds: [...memberIds],
+      organizationId,
+    });
 
     const relationMappingResult = await buildRelationMappingChanges(
       url,

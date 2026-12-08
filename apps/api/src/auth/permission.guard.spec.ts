@@ -266,8 +266,29 @@ describe('PermissionGuard', () => {
         body: {
           permissions: { control: ['delete'] },
           permission: undefined,
+          organizationId: 'org_123',
         },
       });
+    });
+
+    it('checks roles in the organization the request acts on, not the session default', async () => {
+      jest
+        .spyOn(reflector, 'getAllAndOverride')
+        .mockReturnValue([{ resource: 'control', actions: ['delete'] }]);
+      mockHasPermission.mockResolvedValue({ success: true, error: null });
+
+      await guard.canActivate(
+        createMockExecutionContext({
+          headers: { cookie: 'session=abc' },
+          organizationId: 'org_from_page_url',
+        }),
+      );
+
+      expect(mockHasPermission).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ organizationId: 'org_from_page_url' }),
+        }),
+      );
     });
 
     it('should deny access when SDK returns failure', async () => {

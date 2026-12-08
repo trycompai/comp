@@ -7,6 +7,12 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl, s3Client } from '@/app/s3';
 import { AttachmentEntityType, AttachmentType, db } from '@db';
+
+/** Binds an attachment lookup to the entity the route acts on. */
+export interface AttachmentScope {
+  entityType: AttachmentEntityType;
+  entityId?: string;
+}
 import {
   BadRequestException,
   Injectable,
@@ -283,6 +289,7 @@ export class AttachmentsService {
   async getAttachmentDownloadUrl(
     organizationId: string,
     attachmentId: string,
+    scope?: AttachmentScope,
   ): Promise<{ downloadUrl: string; expiresIn: number }> {
     try {
       // Get attachment record
@@ -290,6 +297,7 @@ export class AttachmentsService {
         where: {
           id: attachmentId,
           organizationId,
+          ...scope,
         },
       });
 
@@ -316,9 +324,13 @@ export class AttachmentsService {
   /**
    * Get attachment by ID
    */
-  async getAttachmentById(organizationId: string, attachmentId: string) {
+  async getAttachmentById(
+    organizationId: string,
+    attachmentId: string,
+    scope?: AttachmentScope,
+  ) {
     return db.attachment.findFirst({
-      where: { id: attachmentId, organizationId },
+      where: { id: attachmentId, organizationId, ...scope },
       select: { id: true, name: true, type: true },
     });
   }
@@ -329,6 +341,7 @@ export class AttachmentsService {
   async deleteAttachment(
     organizationId: string,
     attachmentId: string,
+    scope?: AttachmentScope,
   ): Promise<void> {
     try {
       // Get attachment record
@@ -336,6 +349,7 @@ export class AttachmentsService {
         where: {
           id: attachmentId,
           organizationId,
+          ...scope,
         },
       });
 
