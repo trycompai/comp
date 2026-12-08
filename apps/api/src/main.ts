@@ -20,6 +20,7 @@ import { mcpCompatEndpoints } from './auth/mcp-compat-endpoints';
 import { mcpLegacyRequestCompat } from './auth/mcp-legacy-request.middleware';
 import { originCheckMiddleware } from './auth/origin-check.middleware';
 import { mkdirSync, writeFileSync, existsSync } from 'fs';
+import { trustProxyHops } from './trust-portal/trust-proxy-hops';
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -44,6 +45,11 @@ async function bootstrap(): Promise<void> {
   app = await NestFactory.create(AppModule, {
     bodyParser: false,
   });
+
+  // Without a trusted hop, `req.ip` behind a load balancer is the proxy's
+  // address, so IP rate limits would put every visitor in one bucket.
+  const expressApp: express.Express = app.getHttpAdapter().getInstance();
+  expressApp.set('trust proxy', trustProxyHops(process.env.TRUST_PROXY_HOPS));
 
   // Enable path-aware CORS with origin validation.
   // Comp extension origins are allowed only on explicitly supported routes.

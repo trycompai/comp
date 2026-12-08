@@ -14,6 +14,12 @@ import {
 import { db } from '@db';
 import { extractComplianceBadges } from './cert-badge-mapper';
 import {
+  domainVerificationTxtRecord,
+  hasDomainVerificationTxt,
+  isReservedDomain,
+  txtRecordMatches,
+} from './custom-domain-ownership';
+import {
   DomainStatusResponseDto,
   DomainVerificationDto,
   GetDomainStatusDto,
@@ -827,6 +833,11 @@ export class TrustPortalService {
 
   async addCustomDomain(organizationId: string, domain: string) {
     this.validateDomain(domain);
+    if (isReservedDomain(domain)) {
+      throw new BadRequestException(
+        'This domain is reserved and cannot be used as a custom domain',
+      );
+    }
 
     if (!process.env.TRUST_PORTAL_PROJECT_ID || !process.env.VERCEL_TEAM_ID) {
       throw new InternalServerErrorException(
@@ -842,23 +853,25 @@ export class TrustPortalService {
         where: { organizationId },
       });
 
+      const ownsDomain = currentTrust?.domain === domain;
+      const ownsClaimedDomain =
+        ownsDomain && currentTrust?.domainClaimed === true;
       const domainVerified =
-        currentTrust?.domain === domain ? currentTrust.domainVerified : false;
+        ownsDomain && currentTrust ? currentTrust.domainVerified : false;
 
-      // Remove old domain from Vercel if switching to a different one
-      if (currentTrust?.domain && currentTrust.domain !== domain) {
-        try {
-          await this.vercelFetch({
-            method: 'DELETE',
-            path: `/v9/projects/${projectId}/domains/${TrustPortalService.safeDomainPath(currentTrust.domain)}`,
-            params: { teamId },
-          });
-        } catch (error) {
-          this.logger.warn(
-            `Failed to remove old domain ${currentTrust.domain} from Vercel: ${error}`,
-          );
-        }
-      }
+      // The previous domain is removed only after the new one is stored, so a
+      // refused change leaves the working portal online.
+      const previousDomain = currentTrust?.domain ?? null;
+      const previousDomainClaimed = currentTrust?.domainClaimed === true;
+      const releasePreviousDomain = () =>
+        this.removePreviousCustomDomain({
+          organizationId,
+          previousDomain,
+          previousDomainClaimed,
+          domain,
+          projectId,
+          teamId,
+        });
 
       // Check if domain already exists on the Vercel project
       const existingDomainsResp = await this.vercelFetch<{
@@ -874,9 +887,9 @@ export class TrustPortalService {
       const alreadyOnProject = existingDomains.some((d) => d.name === domain);
 
       if (alreadyOnProject) {
-        const domainOwner = await db.trust.findFirst({
-          where: { domain, organizationId: { not: organizationId } },
-          select: { organizationId: true },
+        const domainOwner = await this.findVerifiedDomainOwner({
+          organizationId,
+          domain,
         });
 
         if (domainOwner) {
@@ -884,6 +897,13 @@ export class TrustPortalService {
             success: false,
             error: 'Domain is already in use by another organization',
           };
+        }
+
+        const domainClaimed =
+          ownsClaimedDomain ||
+          (await hasDomainVerificationTxt({ domain, organizationId }));
+        if (!ownsDomain && !domainClaimed) {
+          return this.unclaimableDomainResult({ domain, organizationId });
         }
 
         // Domain already on Vercel for this org — fetch current status
@@ -903,6 +923,7 @@ export class TrustPortalService {
           update: {
             domain,
             domainVerified,
+            domainClaimed,
             isVercelDomain,
             vercelVerification,
           },
@@ -910,10 +931,12 @@ export class TrustPortalService {
             organizationId,
             domain,
             domainVerified: false,
+            domainClaimed,
             isVercelDomain,
             vercelVerification,
           },
         });
+        await releasePreviousDomain();
 
         return {
           success: true,
@@ -939,6 +962,7 @@ export class TrustPortalService {
         update: {
           domain,
           domainVerified,
+          domainClaimed: true,
           isVercelDomain,
           vercelVerification,
         },
@@ -946,10 +970,12 @@ export class TrustPortalService {
           organizationId,
           domain,
           domainVerified: false,
+          domainClaimed: true,
           isVercelDomain,
           vercelVerification,
         },
       });
+      await releasePreviousDomain();
 
       return {
         success: true,
@@ -975,12 +1001,9 @@ export class TrustPortalService {
           errorData?.code === 'domain_already_in_use' &&
           errorData?.projectId === projectId
         ) {
-          const existingOwner = await db.trust.findFirst({
-            where: {
-              domain,
-              organizationId: { not: organizationId },
-            },
-            select: { organizationId: true },
+          const existingOwner = await this.findVerifiedDomainOwner({
+            organizationId,
+            domain,
           });
 
           if (existingOwner) {
@@ -988,6 +1011,20 @@ export class TrustPortalService {
               success: false,
               error: 'Domain is already in use by another organization',
             };
+          }
+
+          const currentTrust = await db.trust.findUnique({
+            where: { organizationId },
+            select: { domain: true, domainClaimed: true },
+          });
+          const previousDomain = currentTrust?.domain ?? null;
+          const previousDomainClaimed = currentTrust?.domainClaimed === true;
+          const ownsDomain = currentTrust?.domain === domain;
+          const domainClaimed =
+            (ownsDomain && currentTrust?.domainClaimed === true) ||
+            (await hasDomainVerificationTxt({ domain, organizationId }));
+          if (!ownsDomain && !domainClaimed) {
+            return this.unclaimableDomainResult({ domain, organizationId });
           }
 
           const domainInfo = errorData.domain;
@@ -1000,6 +1037,7 @@ export class TrustPortalService {
             update: {
               domain,
               domainVerified: false,
+              domainClaimed,
               isVercelDomain,
               vercelVerification,
             },
@@ -1007,9 +1045,18 @@ export class TrustPortalService {
               organizationId,
               domain,
               domainVerified: false,
+              domainClaimed,
               isVercelDomain,
               vercelVerification,
             },
+          });
+          await this.removePreviousCustomDomain({
+            organizationId,
+            previousDomain,
+            previousDomainClaimed,
+            domain,
+            projectId,
+            teamId,
           });
 
           return {
@@ -1027,6 +1074,90 @@ export class TrustPortalService {
 
       this.logger.error(`Custom domain error for ${domain}:`, error);
       throw new BadRequestException(errorMessage);
+    }
+  }
+
+  /**
+   * Only a DNS-verified claim makes a hostname exclusive. Unverified claims can
+   * be held by several organizations at once, so a tenant cannot block another
+   * tenant's hostname just by requesting it first.
+   */
+  private findVerifiedDomainOwner({
+    organizationId,
+    domain,
+  }: {
+    organizationId: string;
+    domain: string;
+  }) {
+    return db.trust.findFirst({
+      where: {
+        domain,
+        domainVerified: true,
+        organizationId: { not: organizationId },
+      },
+      select: { organizationId: true },
+    });
+  }
+
+  private unclaimableDomainResult({
+    domain,
+    organizationId,
+  }: {
+    domain: string;
+    organizationId: string;
+  }) {
+    const { host, value } = domainVerificationTxtRecord({
+      domain,
+      organizationId,
+    });
+    return {
+      success: false,
+      error: `This domain is already connected to the trust portal. To claim it, add a TXT record on ${host} with the value ${value}, then try again.`,
+    };
+  }
+
+  /**
+   * Removes the organization's previous domain from the shared provider
+   * project, but only one it added or proved it controls, never a platform
+   * hostname, and never one another organization still references.
+   */
+  private async removePreviousCustomDomain({
+    organizationId,
+    previousDomain,
+    previousDomainClaimed,
+    domain,
+    projectId,
+    teamId,
+  }: {
+    organizationId: string;
+    previousDomain: string | null;
+    previousDomainClaimed: boolean;
+    domain: string;
+    projectId: string;
+    teamId: string;
+  }): Promise<void> {
+    if (!previousDomain || previousDomain === domain) return;
+    if (!previousDomainClaimed || isReservedDomain(previousDomain)) return;
+
+    const otherHolder = await db.trust.findFirst({
+      where: {
+        domain: previousDomain,
+        organizationId: { not: organizationId },
+      },
+      select: { organizationId: true },
+    });
+    if (otherHolder) return;
+
+    try {
+      await this.vercelFetch({
+        method: 'DELETE',
+        path: `/v9/projects/${projectId}/domains/${TrustPortalService.safeDomainPath(previousDomain)}`,
+        params: { teamId },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to remove old domain ${previousDomain} from Vercel: ${error}`,
+      );
     }
   }
 
@@ -1066,7 +1197,8 @@ export class TrustPortalService {
       );
     }
 
-    const rootDomain = domain.split('.').slice(-2).join('.');
+    const { host: rootDomain, value: expectedTxtValue } =
+      domainVerificationTxtRecord({ domain, organizationId });
 
     const dnsPromises = dns.promises;
     const resolveCname = (host: string): Promise<string[]> =>
@@ -1147,13 +1279,7 @@ export class TrustPortalService {
       }
     }
 
-    const expectedTxtValue = `compai-domain-verification=${organizationId}`;
     const expectedVercelTxtValue = liveVercelVerification;
-
-    // Node's resolve(host, 'TXT') returns string[][] — each inner array is one TXT record
-    const txtRecordMatches = (records: string[][], expected: string | null) =>
-      expected != null &&
-      records.some((segments) => segments.some((s) => s === expected));
 
     // Regex check is only a fallback for when Vercel's config call fails —
     // Vercel is the source of truth for whether the CNAME is correct.
@@ -1215,11 +1341,39 @@ export class TrustPortalService {
     // Vercel outage that returns `success=false` should NOT de-verify a
     // previously working custom domain.
     if (verdict.success) {
+      if (await this.findVerifiedDomainOwner({ organizationId, domain })) {
+        return {
+          success: false,
+          isCnameVerified,
+          isTxtVerified,
+          isVercelTxtVerified,
+          vercelMisconfigured,
+          recommendedCNAME,
+          error: 'Domain is already in use by another organization',
+        };
+      }
+
       await db.trust.update({
         where: { organizationId },
         data: {
           domainVerified: true,
+          // A successful verdict requires this organization's TXT record,
+          // which proves DNS control and makes the domain safe to remove later.
+          domainClaimed: true,
           status: 'published' as const,
+        },
+      });
+
+      // This organization proved DNS control, so release the pending claims
+      // other organizations made on the same hostname.
+      await db.trust.updateMany({
+        where: { domain, organizationId: { not: organizationId } },
+        data: {
+          domain: null,
+          domainVerified: false,
+          domainClaimed: false,
+          isVercelDomain: false,
+          vercelVerification: null,
         },
       });
     } else if (!verdict.transient) {

@@ -36,6 +36,10 @@ import {
 import { TrustFramework } from '@db';
 import { SignNdaDto } from './dto/nda.dto';
 import { TrustAccessService } from './trust-access.service';
+import {
+  TrustAccessRateLimitGuard,
+  TrustAccessReclaimRateLimitGuard,
+} from './trust-access-rate-limit.guard';
 
 @ApiTags('Trust Access')
 @Controller({ path: 'trust-access', version: '1' })
@@ -44,6 +48,7 @@ export class TrustAccessController {
 
   @Post(':friendlyUrl/requests')
   @Public()
+  @UseGuards(TrustAccessRateLimitGuard)
   @ApiBody({ type: CreateAccessRequestDto })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -367,6 +372,7 @@ export class TrustAccessController {
 
   @Post(':friendlyUrl/reclaim')
   @Public()
+  @UseGuards(TrustAccessReclaimRateLimitGuard)
   @ApiBody({ type: ReclaimAccessDto })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
