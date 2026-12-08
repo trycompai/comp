@@ -1,5 +1,18 @@
 import { Logger } from '@nestjs/common';
 import type { AzureApiStep } from './azure-ai-remediation.prompt';
+import {
+  type AzureScope,
+  azureCreatedResource,
+  checkAzureStepPolicy,
+} from './azure-command-policy';
+import { ARM_HOST } from './azure-command-allowlist';
+import type { StepPhase } from './cloud-remediation-plan';
+import { type ObservedState, rollbackTargetsFix } from './cloud-request-body';
+import {
+  azureCreatedResourceUrls,
+  firstRefusedStep,
+  isDeleteAllowed,
+} from './http-rollback-guard';
 
 const logger = new Logger('AzureCommandExecutor');
 
@@ -12,10 +25,14 @@ export interface AzureStepResult {
   statusCode?: number;
   response?: unknown;
   error?: string;
+  /** True when a read right before the PUT found no resource, so this step created it. */
+  created?: boolean;
 }
 
 export interface AzureExecutionResult {
   results: AzureStepResult[];
+  /** Resources this run created, as resourceKey(). */
+  createdResources: string[];
   error?: {
     stepIndex: number;
     step: AzureApiStep;
@@ -24,19 +41,37 @@ export interface AzureExecutionResult {
 }
 
 /**
- * Execute Azure ARM API steps sequentially with full self-healing:
- * - Auto-registers missing resource providers
+ * Execute Azure ARM API steps sequentially with self-healing:
  * - Retries on throttling (429) and server errors (5xx)
  * - Waits for resources still provisioning
  * - Auto-rolls back on partial failure
+ *
+ * Every request is checked against the remediation policy for `phase` and the
+ * connection's subscriptions (`scope`) right before it is sent; a refused
+ * request is never sent. Nothing outside the steps is sent except reads:
+ * resource providers are not registered. A rollback may only delete
+ * resources in `createdResources` or created by this run, may only reopen
+ * access by restoring what the read steps saw (`observed`), and is refused
+ * as a whole, before anything is sent, if any step is refused. Automatic
+ * rollback step r only runs when it targets the resource of fix step r.
+ *
+ * In addition, DELETE runs only against `deletableUrls`: resources this
+ * remediation's own fix steps newly created (PUT answered 201, or the
+ * resource was missing right before a PUT that succeeded).
  */
 export async function executeAzurePlanSteps(params: {
   steps: AzureApiStep[];
   accessToken: string;
+  phase: StepPhase;
+  scope: AzureScope;
   autoRollbackSteps?: AzureApiStep[];
-  isRollback?: boolean;
+  createdResources?: string[];
+  deletableUrls?: readonly string[];
+  observed?: ObservedState;
 }): Promise<AzureExecutionResult> {
-  const { steps, accessToken, autoRollbackSteps, isRollback } = params;
+  const { steps, accessToken, autoRollbackSteps, phase, scope } = params;
+  const { deletableUrls, observed } = params;
+  const created = new Set(params.createdResources);
 
   // Validate ALL step URLs before executing any — prevents SSRF on read/fix/rollback steps
   const allSteps = [...steps, ...(autoRollbackSteps ?? [])];
@@ -44,6 +79,7 @@ export async function executeAzurePlanSteps(params: {
   if (validationErrors.length > 0) {
     return {
       results: [],
+      createdResources: [],
       error: {
         stepIndex: 0,
         step: steps[0] ?? allSteps[0],
@@ -54,22 +90,71 @@ export async function executeAzurePlanSteps(params: {
 
   const results: AzureStepResult[] = [];
 
+  const refusedRollback =
+    phase === 'rollback' &&
+    (await firstRefusedStep(steps, (step) =>
+      checkAzureStepPolicy({ step, phase, scope, created, observed }),
+    ));
+  if (refusedRollback) {
+    return { results: [], createdResources: [], error: refusedRollback };
+  }
+
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
-    const result = await executeWithRetry(step, accessToken, isRollback);
+    const violation = checkAzureStepPolicy({
+      step,
+      phase,
+      scope,
+      created,
+      observed,
+    });
+    const createdKey =
+      !violation && phase === 'fix' ? azureCreatedResource(step) : null;
+    const isNew =
+      createdKey !== null &&
+      (await resourceIsMissing({ step, accessToken, scope }));
+    const result: AzureStepResult = violation
+      ? {
+          step,
+          success: false,
+          error: `Refused by the remediation policy: ${violation}`,
+        }
+      : await executeWithRetry(step, accessToken, deletableUrls);
     results.push(result);
+    if (result.success && result.statusCode !== 409 && isNew && createdKey) {
+      created.add(createdKey);
+      result.created = true;
+    }
 
     if (!result.success) {
       // Auto-rollback completed steps
       if (autoRollbackSteps && i > 0) {
+        const createdUrls = azureCreatedResourceUrls(results);
         logger.warn(
           `Step ${i} failed, auto-rolling back ${Math.min(i, autoRollbackSteps.length)} steps`,
         );
         for (let r = Math.min(i, autoRollbackSteps.length) - 1; r >= 0; r--) {
           const rollbackStep = autoRollbackSteps[r];
           if (!rollbackStep) continue;
+          const refused = rollbackTargetsFix({
+            rollback: rollbackStep,
+            fix: steps[r],
+            created: azureCreatedResource(steps[r]),
+          })
+            ? checkAzureStepPolicy({
+                step: rollbackStep,
+                phase: 'rollback',
+                scope,
+                created,
+                observed,
+              })
+            : 'does not target the resource of its fix step';
+          if (refused) {
+            logger.warn(`Rollback step ${r} refused: ${refused}`);
+            continue;
+          }
           try {
-            await executeWithRetry(rollbackStep, accessToken, true);
+            await executeWithRetry(rollbackStep, accessToken, createdUrls);
             logger.log(`Rollback step ${r} succeeded`);
           } catch (err) {
             logger.warn(
@@ -81,6 +166,7 @@ export async function executeAzurePlanSteps(params: {
 
       return {
         results,
+        createdResources: [...created],
         error: {
           stepIndex: i,
           step,
@@ -91,7 +177,32 @@ export async function executeAzurePlanSteps(params: {
     }
   }
 
-  return { results };
+  return { results, createdResources: [...created] };
+}
+
+/**
+ * Whether the resource a PUT targets does not exist yet (GET returns 404), so
+ * the PUT creates it. Any other answer counts as existing: a rollback must
+ * never delete a resource the fix did not create.
+ */
+async function resourceIsMissing(params: {
+  step: AzureApiStep;
+  accessToken: string;
+  scope: AzureScope;
+}): Promise<boolean> {
+  const read: AzureApiStep = {
+    method: 'GET',
+    url: params.step.url,
+    queryParams: params.step.queryParams,
+    purpose: 'Check whether the resource exists',
+  };
+  if (
+    checkAzureStepPolicy({ step: read, phase: 'read', scope: params.scope })
+  ) {
+    return false;
+  }
+  const result = await executeOnce(read, params.accessToken);
+  return result.statusCode === 404;
 }
 
 /**
@@ -101,14 +212,15 @@ export async function executeAzurePlanSteps(params: {
 async function executeWithRetry(
   step: AzureApiStep,
   accessToken: string,
-  isRollback?: boolean,
+  deletableUrls?: readonly string[],
 ): Promise<AzureStepResult> {
-  // Safety: block DELETE unless rolling back
-  if (step.method === 'DELETE' && !isRollback) {
+  // Safety: DELETE only resources this remediation created
+  if (step.method === 'DELETE' && !isDeleteAllowed(step, deletableUrls)) {
     return {
       step,
       success: false,
-      error: 'DELETE only allowed during rollback.',
+      error:
+        'DELETE is blocked: only resources this remediation created can be deleted.',
     };
   }
 
@@ -138,23 +250,6 @@ async function executeWithRetry(
       logger.warn(`Server error (${code}), retrying in 2s...`);
       await new Promise((r) => setTimeout(r, 2000));
       continue;
-    }
-
-    // Missing resource provider → register and retry
-    // Azure returns this as 409 MissingSubscriptionRegistration OR InvalidAuthenticationToken with "register"
-    const isProviderMissing =
-      (code === 409 || code === 401) &&
-      (err.includes('MissingSubscriptionRegistration') ||
-        err.includes('Please register the subscription') ||
-        err.includes('not registered to use namespace'));
-    if (isProviderMissing && canRetry) {
-      const providerMatch =
-        err.match(/namespace '(Microsoft\.\w+)'/) ||
-        err.match(/with (Microsoft\.\w+)/);
-      if (providerMatch) {
-        await registerProvider(accessToken, step.url, providerMatch[1]);
-        continue;
-      }
     }
 
     // 409 Resource provisioning → wait and retry
@@ -202,7 +297,7 @@ async function executeWithRetry(
       return { step, success: true, statusCode: 404, response: null };
     }
 
-    // 401 → token expired (but NOT if it's a provider registration issue — those are handled above)
+    // 401 → token expired (but NOT if it's a provider registration issue)
     if (code === 401 && !err.includes('register the subscription')) {
       return {
         step,
@@ -267,19 +362,8 @@ async function executeOnce(
       response.headers.get('Azure-AsyncOperation') ||
       response.headers.get('Location');
     if (pollUrl) {
-      // Validate poll URL to prevent SSRF via response headers
-      try {
-        const parsedPoll = new URL(pollUrl);
-        if (!AZURE_ALLOWED_HOSTS.has(parsedPoll.hostname)) {
-          return {
-            step,
-            success: false,
-            error: `Async poll URL targets disallowed host: ${parsedPoll.hostname}`,
-          };
-        }
-      } catch {
-        return { step, success: false, error: 'Async poll URL is malformed' };
-      }
+      const pollRefused = asyncPollUrlProblem(pollUrl);
+      if (pollRefused) return { step, success: false, error: pollRefused };
       try {
         const finalResult = await pollAsyncOperation(pollUrl, accessToken);
         if (finalResult === null) {
@@ -336,37 +420,6 @@ async function executeOnce(
   };
 }
 
-// ─── Resource Provider Registration ────────────────────────────────────────
-
-async function registerProvider(
-  accessToken: string,
-  stepUrl: string,
-  providerNamespace: string,
-): Promise<void> {
-  const subMatch = stepUrl.match(/\/subscriptions\/([^/]+)/);
-  if (!subMatch) return;
-
-  logger.log(`Auto-registering provider: ${providerNamespace}`);
-  try {
-    const resp = await fetch(
-      `https://management.azure.com/subscriptions/${subMatch[1]}/providers/${providerNamespace}/register?api-version=2021-04-01`,
-      { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } },
-    );
-    if (resp.ok) {
-      logger.log(
-        `Provider ${providerNamespace} registered — waiting 15s for propagation`,
-      );
-      await new Promise((r) => setTimeout(r, 15_000));
-    } else {
-      logger.warn(`Failed to register ${providerNamespace}: ${resp.status}`);
-    }
-  } catch (err) {
-    logger.warn(
-      `Provider registration error: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-}
-
 // ─── Async Operation Polling ───────────────────────────────────────────────
 
 async function pollAsyncOperation(
@@ -381,7 +434,9 @@ async function pollAsyncOperation(
     interval = Math.min(interval * 1.5, 10_000);
 
     const resp = await fetch(pollUrl, {
+      method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}` },
+      redirect: 'error',
     });
 
     if (!resp.ok) {
@@ -408,6 +463,30 @@ async function pollAsyncOperation(
   }
 
   logger.warn(`Async operation timed out after ${MAX_POLL_MS}ms`);
+  return null;
+}
+
+/**
+ * Why an Azure-AsyncOperation / Location header may not be polled, or null.
+ * The header comes from the response and gets the customer's token, so it
+ * may only point at the ARM host over HTTPS.
+ */
+export function asyncPollUrlProblem(pollUrl: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(pollUrl);
+  } catch {
+    return 'Async poll URL is malformed';
+  }
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.hostname !== ARM_HOST ||
+    parsed.port !== '' ||
+    parsed.username !== '' ||
+    parsed.password !== ''
+  ) {
+    return `Async poll URL must be https://${ARM_HOST}, got ${parsed.protocol}//${parsed.host}`;
+  }
   return null;
 }
 

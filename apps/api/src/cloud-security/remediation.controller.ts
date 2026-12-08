@@ -91,6 +91,8 @@ export class RemediationController {
       checkResultId: string;
       remediationKey: string;
       acknowledgment?: string;
+      /** The signed plan from the preview; only that exact plan runs. */
+      approvalToken?: string;
     },
     @OrganizationId() organizationId: string,
     @UserId() userId: string,
@@ -103,6 +105,7 @@ export class RemediationController {
         remediationKey: body.remediationKey,
         userId,
         acknowledgment: body.acknowledgment,
+        approvalToken: body.approvalToken,
       });
 
       if (result.status === 'success') {

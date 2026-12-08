@@ -26,6 +26,11 @@ import {
   AZURE_SYSTEM_PROMPT,
   buildAzureFixPlanPrompt,
 } from './azure-ai-remediation.prompt';
+import {
+  buildPermissionScript,
+  filterValidIamActions,
+  REMEDIATION_ROLE_NAME,
+} from './iam-permission-script';
 import { normalizeFixPlan } from './plan-normalizer';
 
 const MODEL = anthropic('claude-opus-4-8');
@@ -33,7 +38,6 @@ const MODEL = anthropic('claude-opus-4-8');
 // natural language with no SDK-call shape to validate, so the strongest
 // model is overkill — we just need clear instructions.
 const FALLBACK_MODEL = anthropic('claude-sonnet-4-6');
-const REMEDIATION_ROLE_NAME = 'CompAI-Remediator';
 
 export interface FindingContext {
   title: string;
@@ -217,14 +221,13 @@ OVERESTIMATE. Better to have 5 extra permissions than to miss one.`,
         }),
       });
 
-      const policy = JSON.stringify({
-        Version: '2012-10-17',
-        Statement: [object.policyStatement],
-      });
+      const missingActions = filterValidIamActions(object.missingActions);
+      const actions = filterValidIamActions(object.policyStatement.Action);
 
       return {
-        ...object,
-        fixScript: `aws iam put-role-policy --role-name ${REMEDIATION_ROLE_NAME} --policy-name CompAI-AutoFix --policy-document '${policy}'`,
+        missingActions,
+        policyStatement: { ...object.policyStatement, Action: actions },
+        fixScript: buildPermissionScript(actions),
       };
     } catch (err) {
       this.logger.error(
@@ -247,11 +250,6 @@ OVERESTIMATE. Better to have 5 extra permissions than to miss one.`,
           fixScript: `# Could not determine the missing IAM action from the error. Check the error message and add the required permission manually to the ${REMEDIATION_ROLE_NAME} role.`,
         };
       }
-      const policy = JSON.stringify({
-        Version: '2012-10-17',
-        Statement: [{ Effect: 'Allow', Action: actions, Resource: '*' }],
-      });
-
       return {
         missingActions: actions,
         policyStatement: {
@@ -259,7 +257,7 @@ OVERESTIMATE. Better to have 5 extra permissions than to miss one.`,
           Action: actions,
           Resource: '*',
         },
-        fixScript: `aws iam put-role-policy --role-name ${REMEDIATION_ROLE_NAME} --policy-name CompAI-AutoFix --policy-document '${policy}'`,
+        fixScript: buildPermissionScript(actions),
       };
     }
   }

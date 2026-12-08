@@ -37,6 +37,8 @@ class BatchProgressConflict extends Error {}
 interface PreviewResult {
   guidedOnly?: boolean;
   missingPermissions?: string[];
+  /** Azure: the signed plan. It needs a person to review it before it runs. */
+  approvalToken?: string;
 }
 
 async function apiPost<T>(
@@ -75,6 +77,10 @@ export async function tryFix(
       status: 'needs_permissions',
       missingPerms: preview.data.missingPermissions,
     };
+  }
+
+  if (preview.data?.approvalToken) {
+    return { status: 'skipped', error: 'Review the exact changes and apply this fix individually' };
   }
 
   const execute = await apiPost<unknown>(
