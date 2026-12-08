@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { evidenceFormDefinitions, evidenceFormTypeSchema } from '../forms';
 import { PortalFormClient } from './PortalFormClient';
+import { requirePortalMember } from './require-portal-member';
 
 const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
 
@@ -19,6 +20,8 @@ export default async function PortalCompanyFormPage({
   searchParams: Promise<{ success?: string; error?: string }>;
 }) {
   const { orgId, formType } = await params;
+  await requirePortalMember({ orgId });
+
   const parsedType = evidenceFormTypeSchema.safeParse(formType);
   if (!parsedType.success) {
     notFound();

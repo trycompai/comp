@@ -36,7 +36,7 @@ export async function syncDirectLinksToCustomFrameworks({
       where: { id: controlId, organizationId },
       include: {
         policies: {
-          where: { archivedAt: null },
+          where: { archivedAt: null, organizationId },
           select: { id: true },
         },
         tasks: {

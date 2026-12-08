@@ -92,6 +92,16 @@ jobs:
           src/tasks/task-approver.spec.ts
           src/attachments/attachment-scope.spec.ts
           src/policies/policies-member-scope.spec.ts
+          src/policies/policy-control-links.spec.ts
+          src/policies/policy-pdf-pointer.spec.ts
+          src/policies/policy-pdf-upload-pointer.spec.ts
+          src/policies/policy-pdf-publish-flow.spec.ts
+          src/controls/control-policy-scope.spec.ts
+          src/task-management/task-management.service.org-scope.spec.ts
+          src/task-management/task-item-mention-notifier.org-scope.spec.ts
+          src/device-agent/device-agent-bound-org.spec.ts
+          src/admin-organizations/purge-organization-external.service.spec.ts
+          src/auth/organization-logo-route-policy.spec.ts
           src/questionnaire/utils/export-generator-csv.spec.ts
           src/assistant-chat/refuse-remote-downloads.spec.ts
           src/vector-store/lib/core/delete-embeddings.spec.ts
@@ -131,6 +141,7 @@ jobs:
           'src/app/api/policies/[policyId]/chat/refuse-remote-downloads.test.ts'
           src/app/unsubscribe/page.test.tsx
           src/lib/unsubscribe.test.ts
+          src/lib/logo-key.test.ts
           'src/app/(app)/setup/actions/setup-session-actions.test.ts'
           src/lib/api-organization-context.test.ts
           src/proxy.test.ts
@@ -146,6 +157,7 @@ jobs:
           bunx vitest run
           'src/app/(app)/(home)/[orgId]/policy/[policyId]/page.test.tsx'
           src/app/api/portal/policy-access.test.ts
+          'src/app/(app)/(home)/[orgId]/documents/[formType]/page.test.tsx'
           src/lib/portal-policy-security.test.ts
           src/app/api/download-agent/utils.test.ts
           src/app/api/portal/complete-training/route.test.ts

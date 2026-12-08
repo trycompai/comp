@@ -672,7 +672,7 @@ describe('PoliciesController', () => {
           where: { id: 'pol_1', organizationId: orgId, archivedAt: null },
           select: expect.objectContaining({
             controls: expect.objectContaining({
-              where: { archivedAt: null },
+              where: { archivedAt: null, organizationId: orgId },
               select: expect.objectContaining({
                 requirementsMapped: expect.objectContaining({
                   where: {
@@ -692,6 +692,10 @@ describe('PoliciesController', () => {
     it('should connect controls to policy and return success', async () => {
       const { db } = require('@db');
       db.policy.update.mockResolvedValue({});
+      db.control.findMany.mockResolvedValue([
+        { id: 'ctrl_1' },
+        { id: 'ctrl_2' },
+      ]);
 
       const result = await controller.addPolicyControls(
         'pol_1',

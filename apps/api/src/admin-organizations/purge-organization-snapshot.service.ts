@@ -136,6 +136,7 @@ export class PurgeOrganizationSnapshotService {
         subscriptionId: null,
       },
       s3KeysByBucket,
+      tenantWrittenS3Keys: org.logo ? { orgAssets: [org.logo] } : {},
       knowledgeBaseDocumentIds: kbDocs.map((d) => d.id),
       manualAnswerIds: manualAnswers.map((m) => m.id),
       integrations: integrations.map((i) => ({

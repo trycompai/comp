@@ -153,7 +153,15 @@ export class PoliciesService {
   async publishAll(organizationId: string, userId?: string, memberId?: string) {
     const draftPolicies = await db.policy.findMany({
       where: { organizationId, status: 'draft', isArchived: false },
-      select: { id: true, name: true, frequency: true },
+      select: {
+        id: true,
+        name: true,
+        frequency: true,
+        pdfUrl: true,
+        currentVersionId: true,
+        currentVersion: { select: { pdfUrl: true } },
+        versions: { select: { id: true, pdfUrl: true } },
+      },
     });
 
     if (draftPolicies.length === 0) {
@@ -162,8 +170,26 @@ export class PoliciesService {
 
     const now = new Date();
 
-    await db.$transaction(
-      draftPolicies.map((p) =>
+    // A PDF attached at policy level while draft must move onto the version
+    // going live, since trust readers serve only the current version's PDF.
+    const pdfCopies = draftPolicies.flatMap((p) => {
+      const pdfUrl = p.pdfUrl?.trim();
+      if (!pdfUrl || !p.currentVersionId || p.currentVersion?.pdfUrl) return [];
+      const ownedByOtherVersion = p.versions.some(
+        (v) => v.id !== p.currentVersionId && v.pdfUrl === pdfUrl,
+      );
+      if (ownedByOtherVersion) return [];
+      return [
+        db.policyVersion.update({
+          where: { id: p.currentVersionId },
+          data: { pdfUrl },
+        }),
+      ];
+    });
+
+    await db.$transaction([
+      ...pdfCopies,
+      ...draftPolicies.map((p) =>
         db.policy.update({
           where: { id: p.id },
           data: {
@@ -175,7 +201,7 @@ export class PoliciesService {
           },
         }),
       ),
-    );
+    ]);
 
     if (userId) {
       await db.auditLog.createMany({
@@ -1235,6 +1261,8 @@ export class PoliciesService {
         currentVersionId: versionId,
         content: version.content as Prisma.InputJsonValue[],
         draftContent: version.content as Prisma.InputJsonValue[],
+        pdfUrl: version.pdfUrl,
+        displayFormat: version.pdfUrl ? 'PDF' : 'EDITOR',
         status: 'published',
         reviewDate: computeNextReviewDate(policy.frequency),
         pendingVersionId: null,
@@ -1388,6 +1416,8 @@ export class PoliciesService {
           currentVersionId: version.id,
           content: version.content as Prisma.InputJsonValue[],
           draftContent: version.content as Prisma.InputJsonValue[],
+          pdfUrl: version.pdfUrl,
+          displayFormat: version.pdfUrl ? 'PDF' : 'EDITOR',
           status: PolicyStatus.published,
           lastPublishedAt: new Date(),
           reviewDate: computeNextReviewDate(policy.frequency),
@@ -1883,9 +1913,11 @@ export class PoliciesService {
     });
     if (!policy) throw new NotFoundException('Policy not found');
 
-    if (policy.status === 'published' && !body.versionId) {
+    const isPublishedOrInReview =
+      policy.status === 'published' || policy.status === 'needs_review';
+    if (isPublishedOrInReview && !body.versionId) {
       throw new BadRequestException(
-        'Cannot attach a PDF directly to a published policy. Published policies are immutable — create a new draft version via create-policy-version, then call this endpoint again with the new versionId.',
+        'Cannot attach a PDF directly to a published or in-review policy. Published policies are immutable — create a new draft version via create-policy-version, then call this endpoint again with the new versionId.',
       );
     }
 
@@ -1958,9 +1990,11 @@ export class PoliciesService {
     });
     if (!policy) throw new NotFoundException('Policy not found');
 
-    if (policy.status === 'published' && !body.versionId) {
+    const isPublishedOrInReview =
+      policy.status === 'published' || policy.status === 'needs_review';
+    if (isPublishedOrInReview && !body.versionId) {
       throw new BadRequestException(
-        'Cannot finalize a policy-level PDF upload on a published policy. Published policies are immutable — create a new draft version via create-policy-version, upload the PDF with the new versionId, then confirm.',
+        'Cannot finalize a policy-level PDF upload on a published or in-review policy. Published policies are immutable — create a new draft version via create-policy-version, upload the PDF with the new versionId, then confirm.',
       );
     }
 
@@ -1998,10 +2032,22 @@ export class PoliciesService {
       };
     }
 
-    await db.policy.update({
-      where: { id: policyId },
-      data: { pdfUrl: body.s3Key, displayFormat: 'PDF' },
-    });
+    // A draft's current version is the one publishing will put live, so it
+    // must own the PDF too.
+    await db.$transaction([
+      db.policy.update({
+        where: { id: policyId },
+        data: { pdfUrl: body.s3Key, displayFormat: 'PDF' },
+      }),
+      ...(policy.status === 'draft' && policy.currentVersionId
+        ? [
+            db.policyVersion.update({
+              where: { id: policy.currentVersionId },
+              data: { pdfUrl: body.s3Key },
+            }),
+          ]
+        : []),
+    ]);
 
     return {
       success: true,

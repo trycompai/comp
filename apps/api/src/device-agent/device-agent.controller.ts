@@ -2,10 +2,12 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Head,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Param,
   Post,
   Query,
@@ -32,6 +34,7 @@ import { Public } from '../auth/public.decorator';
 import { RequirePermission } from '../auth/require-permission.decorator';
 import { SkipOrgCheck } from '../auth/skip-org-check.decorator';
 import type { AuthContext as AuthContextType, AuthenticatedRequest } from '../auth/types';
+import { boundOrganizationId } from './bound-organization';
 import { DeviceAgentAuthService } from './device-agent-auth.service';
 import { DeviceAgentService } from './device-agent.service';
 import { AuthCodeDto } from './dto/auth-code.dto';
@@ -137,8 +140,20 @@ export class DeviceAgentController {
   @UseGuards(HybridAuthGuard)
   @SkipOrgCheck()
   @ApiOperation({ summary: 'List organizations for the current device' })
-  async getMyOrganizations(@UserId() userId: string) {
-    return this.deviceAgentAuthService.getMyOrganizations({ userId });
+  async getMyOrganizations(
+    @Req() req: AuthenticatedRequest,
+    @UserId() userId: string,
+  ) {
+    const result = await this.deviceAgentAuthService.getMyOrganizations({
+      userId,
+    });
+    const boundOrgId = boundOrganizationId(req);
+    if (boundOrgId === undefined) return result;
+    return {
+      organizations: result.organizations.filter(
+        (org) => org.organizationId === boundOrgId,
+      ),
+    };
   }
 
   @Post('register')
@@ -183,15 +198,34 @@ export class DeviceAgentController {
   @SkipOrgCheck()
   @ApiOperation({ summary: 'Get device-agent status' })
   async getDeviceStatus(
+    @Req() req: AuthenticatedRequest,
     @UserId() userId: string,
     @Query('deviceId') deviceId?: string,
     @Query('organizationId') organizationId?: string,
   ) {
-    return this.deviceAgentAuthService.getDeviceStatus({
+    const boundOrgId = boundOrganizationId(req);
+    if (boundOrgId === undefined) {
+      return this.deviceAgentAuthService.getDeviceStatus({
+        userId,
+        deviceId,
+        organizationId,
+      });
+    }
+    if (!boundOrgId || (organizationId && organizationId !== boundOrgId)) {
+      throw new ForbiddenException(
+        'This credential is limited to a different organization',
+      );
+    }
+    const result = await this.deviceAgentAuthService.getDeviceStatus({
       userId,
       deviceId,
-      organizationId,
+      organizationId: boundOrgId,
     });
+    const device = 'device' in result ? result.device : undefined;
+    if (device && device.organizationId !== boundOrgId) {
+      throw new NotFoundException('Device not found');
+    }
+    return result;
   }
 
   // --- RBAC-protected endpoints (existing) ---

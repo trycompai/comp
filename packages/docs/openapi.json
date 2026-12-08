@@ -10122,6 +10122,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPolicyControlsDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -29116,6 +29126,24 @@
         },
         "required": [
           "s3Key"
+        ]
+      },
+      "AddPolicyControlsDto": {
+        "type": "object",
+        "properties": {
+          "controlIds": {
+            "description": "IDs of controls in your organization to map to the policy",
+            "example": [
+              "ctl_abc123def456"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "controlIds"
         ]
       },
       "CreatePolicyDto": {
