@@ -113,6 +113,19 @@ describe('POST /api/integrations/relevant-tasks', () => {
     expect(generateObject).not.toHaveBeenCalled();
   });
 
+  it('accepts a long stored task description and sends only its start', async () => {
+    const longDescription = `${'a'.repeat(150)}${'z'.repeat(30_000)}`;
+    const body = {
+      ...validBody,
+      taskTemplates: [{ id: 'frk_tt_1', name: 'Access review', description: longDescription }],
+    };
+    const res = await POST(request(body));
+    expect(res.status).toBe(200);
+    const prompt: string = generateObject.mock.calls[0]?.[0]?.prompt ?? '';
+    expect(prompt).toContain('a'.repeat(100));
+    expect(prompt).not.toContain('z'.repeat(200));
+  });
+
   it('throttles when the limiter refuses', async () => {
     limitAiRequest.mockResolvedValue({ success: false });
     const res = await POST(request(validBody));

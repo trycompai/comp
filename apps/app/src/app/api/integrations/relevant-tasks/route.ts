@@ -24,8 +24,8 @@ const RequestSchema = z.object({
       z.object({
         id: z.string().max(200),
         name: z.string().max(500),
-        // The prompt uses only the first 100 characters.
-        description: z.string().max(20_000),
+        // The prompt uses only the first 100 characters, so long stored descriptions are cut, not refused.
+        description: z.string().transform((description) => description.slice(0, 200)),
       }),
     )
     .max(1_000),
