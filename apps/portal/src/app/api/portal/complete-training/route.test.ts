@@ -124,6 +124,21 @@ describe('POST /api/portal/complete-training', () => {
     expect(mocks.completionUpsert).not.toHaveBeenCalled();
   });
 
+  it('returns 403 for an inactive member who is not deactivated', async () => {
+    mocks.getSession.mockResolvedValue({ user: { id: 'user_1' } });
+    mocks.memberFindFirst.mockImplementation(
+      async ({ where }: { where: { isActive?: boolean; deactivated?: boolean } }) =>
+        where.isActive === true
+          ? null
+          : { id: 'mem_1', userId: 'user_1', organizationId: 'org_1', role: 'employee' },
+    );
+
+    const res = await POST(makeRequest({ videoId: 'sat-1', organizationId: 'org_1' }));
+
+    expect(res.status).toBe(403);
+    expect(mocks.completionUpsert).not.toHaveBeenCalled();
+  });
+
   it('marks training complete for a member whose role lacks portal:update', async () => {
     mocks.getSession.mockResolvedValue({ user: { id: 'user_1' } });
     // A custom role with NO portal permission — the exact case that 403'd
@@ -152,7 +167,7 @@ describe('POST /api/portal/complete-training', () => {
 
     // Authorization was membership-scoped, not RBAC.
     expect(mocks.memberFindFirst).toHaveBeenCalledWith({
-      where: { userId: 'user_1', organizationId: 'org_1', deactivated: false },
+      where: { userId: 'user_1', organizationId: 'org_1', isActive: true, deactivated: false },
     });
     // Regression guard for the concurrent-completion race: the write must be a
     // single atomic upsert keyed by the (memberId, videoId) unique constraint,

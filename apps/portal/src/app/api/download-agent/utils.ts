@@ -61,6 +61,7 @@ export async function validateMemberAndOrg(userId: string, orgId: string) {
     where: {
       userId,
       organizationId: orgId,
+      isActive: true,
       deactivated: false,
     },
   });

@@ -32,7 +32,7 @@ const PLATFORM_LABELS: Record<string, string> = {
 };
 
 interface EmployeeDeviceProps {
-  organization: Organization;
+  organization: Pick<Organization, 'deviceAgentStepEnabled'>;
   memberDevice: DeviceWithChecks | null;
   host: Host;
   fleetPolicies: FleetPolicy[];

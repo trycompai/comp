@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { MemberValidator } from './member-validator';
 
 jest.mock('@db', () => ({
@@ -77,5 +77,65 @@ describe('MemberValidator.validateMemberExists — deactivated members', () => {
     const call = (mockedDb.member.findFirst as jest.Mock).mock.calls[0][0];
     expect(call.where.id).toBe('mem_1');
     expect(call.where.organizationId).toBe('org_1');
+  });
+});
+
+describe('MemberValidator — membership in another organization', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('counts only active memberships elsewhere of users with no row here', async () => {
+    (mockedDb.member.findFirst as jest.Mock).mockResolvedValue({ id: 'm' });
+
+    await expect(
+      MemberValidator.belongsToOtherOrganization('usr_1', 'org_1'),
+    ).resolves.toBe(true);
+    expect(mockedDb.member.findFirst).toHaveBeenCalledWith({
+      where: {
+        userId: 'usr_1',
+        organizationId: { not: 'org_1' },
+        isActive: true,
+        deactivated: false,
+        user: { members: { none: { organizationId: 'org_1' } } },
+      },
+      select: { id: true },
+    });
+  });
+
+  it('refuses a user active in another organization', async () => {
+    (mockedDb.member.findFirst as jest.Mock).mockResolvedValue({ id: 'm' });
+
+    await expect(
+      MemberValidator.validateUserNotInOtherOrganization('usr_1', 'org_1'),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('accepts a user with no active membership elsewhere', async () => {
+    (mockedDb.member.findFirst as jest.Mock).mockResolvedValue(null);
+
+    await expect(
+      MemberValidator.validateUserNotInOtherOrganization('usr_1', 'org_1'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('matches invitees by email case-insensitively', async () => {
+    (mockedDb.member.findFirst as jest.Mock).mockResolvedValue({ id: 'm' });
+
+    await expect(
+      MemberValidator.emailBelongsToOtherOrganization('A@x.com', 'org_1'),
+    ).resolves.toBe(true);
+    expect(mockedDb.member.findFirst).toHaveBeenCalledWith({
+      where: {
+        organizationId: { not: 'org_1' },
+        isActive: true,
+        deactivated: false,
+        user: {
+          email: { equals: 'A@x.com', mode: 'insensitive' },
+          members: { none: { organizationId: 'org_1' } },
+        },
+      },
+      select: { id: true },
+    });
   });
 });

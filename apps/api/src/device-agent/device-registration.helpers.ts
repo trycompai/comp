@@ -129,6 +129,20 @@ async function handleFallbackSerial({
   });
 }
 
+// Finding.deviceId cascades on delete, so a device that carries auditor
+// findings is kept rather than destroying them.
+export async function removeDeviceWithoutFindings({
+  deviceId,
+  organizationId,
+}: {
+  deviceId: string;
+  organizationId: string;
+}) {
+  const findings = await db.finding.count({ where: { deviceId } });
+  if (findings > 0) return;
+  await db.device.deleteMany({ where: { id: deviceId, organizationId } });
+}
+
 export async function registerWithoutSerial({
   member,
   dto,

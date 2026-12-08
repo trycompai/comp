@@ -113,8 +113,11 @@ jest.mock('@trycompai/email', () => ({
   InvitePortalEmail: (...args: unknown[]) => mockInvitePortalEmail(...args),
 }));
 
+jest.mock('./utils/cancel-removed-member-invitations');
+
 import { db } from '@db';
 import { triggerEmail } from '../email/trigger-email';
+import { supersedePendingInvitations } from './utils/cancel-removed-member-invitations';
 
 const mockDb = db as jest.Mocked<typeof db>;
 const mockTriggerEmail = triggerEmail as jest.Mock;
@@ -322,6 +325,45 @@ describe('PeopleInviteService', () => {
             organizationId: 'org_123',
           }),
         }),
+      );
+    });
+
+    it('invites an employee who is active in another organization instead of adding them', async () => {
+      (mockDb.organization.findUnique as jest.Mock).mockResolvedValue({
+        name: 'Test Org',
+      });
+      (mockDb.user.findFirst as jest.Mock).mockResolvedValue({
+        id: 'user_elsewhere',
+        email: 'emp@example.com',
+        emailVerified: true,
+      });
+      (mockDb.member.findFirst as jest.Mock).mockImplementation(
+        async ({ where }: { where: { organizationId?: unknown } }) =>
+          typeof where.organizationId === 'object'
+            ? { id: 'member_other_org' }
+            : null,
+      );
+      (mockDb.invitation.create as jest.Mock).mockResolvedValue({ id: 'inv_1' });
+
+      const results = await service.inviteMembers({
+        ...baseParams,
+        invites: [{ email: 'emp@example.com', roles: ['employee'] }],
+      });
+
+      expect(results[0].success).toBe(true);
+      expect(mockDb.member.create).not.toHaveBeenCalled();
+      expect(mockDb.member.update).not.toHaveBeenCalled();
+      expect(mockDb.invitation.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            email: 'emp@example.com',
+            organizationId: 'org_123',
+            role: 'employee',
+          }),
+        }),
+      );
+      expect(mockTriggerEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ to: 'emp@example.com' }),
       );
     });
 
@@ -742,6 +784,33 @@ describe('PeopleInviteService', () => {
             status: 'pending',
           }),
         }),
+      );
+    });
+
+    // Re-inviting the same address leaves only the newest link redeemable.
+    it('supersedes earlier pending invitations for the same address after creating the new one', async () => {
+      (mockDb.user.findFirst as jest.Mock).mockResolvedValue(null);
+      (mockDb.organization.findUnique as jest.Mock).mockResolvedValue({
+        name: 'Test Org',
+      });
+      (mockDb.invitation.create as jest.Mock).mockResolvedValue({
+        id: 'inv_new',
+      });
+
+      await service.inviteMembers({
+        ...baseParams,
+        invites: [{ email: 'admin@example.com', roles: ['admin'] }],
+      });
+
+      expect(supersedePendingInvitations).toHaveBeenCalledWith({
+        organizationId: baseParams.organizationId,
+        email: 'admin@example.com',
+        keepInvitationId: 'inv_new',
+      });
+      expect(
+        (supersedePendingInvitations as jest.Mock).mock.invocationCallOrder[0],
+      ).toBeGreaterThan(
+        (mockDb.invitation.create as jest.Mock).mock.invocationCallOrder[0],
       );
     });
 

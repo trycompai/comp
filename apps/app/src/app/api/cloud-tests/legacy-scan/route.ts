@@ -1,7 +1,6 @@
+import { requireApiPermission } from '@/lib/permissions.server';
 import { runIntegrationTests } from '@/trigger/tasks/integration/run-integration-tests';
-import { auth } from '@/utils/auth';
 import { runs, tasks } from '@trigger.dev/sdk';
-import { headers } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 
 const MAX_POLL_ATTEMPTS = 60; // Max 2 minutes (60 * 2 seconds)
@@ -10,23 +9,15 @@ const POLL_INTERVAL_MS = 2000;
 /**
  * POST /api/cloud-tests/legacy-scan
  * Triggers a legacy integration test run and waits for completion.
+ *
+ * The task reads the org's integrations with no user attached, so the caller's
+ * active membership and `integration:update` (the permission the UI and the
+ * API scan route require) are checked here.
  */
 export async function POST(request: NextRequest) {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  const orgId = session.session?.activeOrganizationId;
-  if (!orgId) {
-    return NextResponse.json(
-      { error: 'No active organization' },
-      { status: 400 },
-    );
-  }
+  const access = await requireApiPermission(request, 'integration', 'update');
+  if (access instanceof NextResponse) return access;
+  const orgId = access.organizationId;
 
   const body = await request.json().catch(() => ({}));
   const integrationId = body?.integrationId as string | undefined;

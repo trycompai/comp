@@ -150,6 +150,17 @@ describe('store auth persistence', () => {
     expect(getAuth()?.sessionToken).toBe('tok_legacy');
   });
 
+  it('remembers allowed organizations per user, across sign-out', async () => {
+    useKeystore('gnome_libsecret');
+    const { approveOrganization, getApprovedOrganizationIds, clearAuth } = await import('./store');
+    expect(getApprovedOrganizationIds('usr_1')).toEqual([]);
+    approveOrganization({ userId: 'usr_1', organizationId: 'org_1' });
+    approveOrganization({ userId: 'usr_1', organizationId: 'org_1' });
+    clearAuth();
+    expect(getApprovedOrganizationIds('usr_1')).toEqual(['org_1']);
+    expect(getApprovedOrganizationIds('usr_2')).toEqual([]);
+  });
+
   it('clearAuth removes the in-memory session', async () => {
     useKeystore(null);
     const { setAuth, getAuth, clearAuth } = await import('./store');

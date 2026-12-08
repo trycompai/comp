@@ -68,6 +68,7 @@ export async function resolveCurrentUserPermissions(
       userId: session.user.id,
       organizationId: orgId,
       deactivated: false,
+      isActive: true,
     },
     select: { role: true },
   });
@@ -146,6 +147,7 @@ export async function resolveAuditorViewAccess(
       userId: session.user.id,
       organizationId: orgId,
       deactivated: false,
+      isActive: true,
     },
     select: { role: true },
   });
@@ -209,7 +211,7 @@ export async function requireApiPermission(
   const userId = session.user.id;
 
   const member = await db.member.findFirst({
-    where: { userId, organizationId, deactivated: false },
+    where: { userId, organizationId, deactivated: false, isActive: true },
     select: { role: true },
   });
   if (!member) {

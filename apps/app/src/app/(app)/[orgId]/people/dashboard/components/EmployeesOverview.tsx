@@ -1,10 +1,8 @@
 import { filterComplianceMembers } from '@/lib/compliance';
 import { trainingVideos as trainingVideosData } from '@/lib/data/training-videos';
 import { HIPAA_TRAINING_ID } from '@/lib/data/hipaa-training-content';
-import { auth } from '@/utils/auth';
 import type { EmployeeTrainingVideoCompletion, Member, Organization, Policy, User } from '@db';
 import { db } from '@db/server';
-import { headers } from 'next/headers';
 import { EmployeeCompletionChart } from './EmployeeCompletionChart';
 
 // Define EmployeeWithUser type similar to EmployeesList
@@ -27,13 +25,8 @@ interface ProcessedTrainingVideo {
   };
 }
 
-export async function EmployeesOverview() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-
-  const organizationId = session?.session.activeOrganizationId;
-
+/** `organizationId` must be the URL org the parent page already guarded. */
+export async function EmployeesOverview({ organizationId }: { organizationId: string }) {
   let employees: EmployeeWithUser[] = [];
   let policies: Policy[] = [];
   const processedTrainingVideos: ProcessedTrainingVideo[] = [];

@@ -53,6 +53,12 @@ jobs:
           src/browserbase/browserbase-session-permissions.spec.ts
           src/auth/auth-context.decorator.spec.ts
           src/auth/membership-route-policy.spec.ts
+          src/auth/organization-roster-guard.spec.ts
+          src/assistant-chat/assistant-chat-context.spec.ts
+          src/device-agent/device-agent-auth.service.spec.ts
+          src/integration-platform/controllers/sync-membership-consent.controller.spec.ts
+          src/integration-platform/controllers/sync-gws.controller.spec.ts
+          src/integration-platform/services/generic-employee-sync.service.spec.ts
           src/auth/mcp-oauth-hooks.spec.ts
           src/auth/mcp-access-token.spec.ts
           src/auth/mcp-refresh-adoption.spec.ts
@@ -111,6 +117,11 @@ jobs:
           src/utils/oauth-query.signature.test.ts
           src/utils/oauth-query.magic-link.test.ts
           src/components/sign-in-oauth-resume.test.tsx
+          src/lib/permissions.server.test.ts
+          src/app/api/cloud-tests/legacy-scan/route.test.ts
+          src/actions/organization/accept-invitation.test.ts
+          'src/app/(app)/invite/[code]/page.test.tsx'
+          'src/app/(app)/[orgId]/page-route-guards.test.tsx'
       - name: Portal policy regressions
         working-directory: apps/portal
         run: >-
@@ -118,9 +129,14 @@ jobs:
           'src/app/(app)/(home)/[orgId]/policy/[policyId]/page.test.tsx'
           src/app/api/portal/policy-access.test.ts
           src/lib/portal-policy-security.test.ts
+          src/app/api/download-agent/utils.test.ts
+          src/app/api/portal/complete-training/route.test.ts
       - name: Unsubscribe signing regressions
         working-directory: packages/email
         run: bunx vitest run lib/unsubscribe.test.ts
+      - name: Device agent reporting consent regressions
+        working-directory: packages/device-agent
+        run: bunx vitest run src/main/auth.spec.ts src/main/store.spec.ts
       - name: Install standalone MCP dependencies
         working-directory: apps/mcp-server
         run: |

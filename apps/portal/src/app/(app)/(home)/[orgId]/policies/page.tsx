@@ -35,6 +35,7 @@ export default async function SignedPoliciesPage({
     where: {
       userId: session.user.id,
       organizationId: orgId,
+      isActive: true,
       deactivated: false,
     },
   });
