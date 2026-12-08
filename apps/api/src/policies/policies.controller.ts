@@ -36,6 +36,7 @@ import type { Response } from 'express';
 import { openai } from '@ai-sdk/openai';
 import { streamText, convertToModelMessages, type UIMessage } from 'ai';
 import { db } from '@db';
+import { refuseRemoteDownloads } from '../assistant-chat/refuse-remote-downloads';
 import { auth as triggerAuth, tasks } from '@trigger.dev/sdk';
 import type { updatePolicy } from '../trigger/policies/update-policy';
 import { AuditBodyKeys, AuditRead } from '../audit/skip-audit-log.decorator';
@@ -1588,6 +1589,7 @@ Keep responses helpful and focused on the policy editing task.`;
       model: openai('gpt-5.5'),
       system: systemPrompt,
       messages: await convertToModelMessages(messages),
+      experimental_download: refuseRemoteDownloads,
     });
 
     return result.pipeTextStreamToResponse(res);

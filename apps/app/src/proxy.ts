@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { URL_ORGANIZATION_HEADER, organizationIdFromPath } from './lib/url-organization';
 
 export const config = {
   matcher: [
@@ -37,6 +38,11 @@ export async function proxy(request: NextRequest) {
     const hasToken = Boolean(sessionToken);
     const nextUrl = request.nextUrl;
     const requestHeaders = new Headers(request.headers);
+    // Server-side API calls act on the organization in the URL; see
+    // url-organization.ts. Never trust a value the browser sent.
+    requestHeaders.delete(URL_ORGANIZATION_HEADER);
+    const urlOrganizationId = organizationIdFromPath(nextUrl.pathname);
+    if (urlOrganizationId) requestHeaders.set(URL_ORGANIZATION_HEADER, urlOrganizationId);
 
     // Add x-path-name and selected query hints for server components
     const response = NextResponse.next({
@@ -87,7 +93,7 @@ export async function proxy(request: NextRequest) {
         url.searchParams.set(key, value);
       });
       url.searchParams.set('addOn', addOn);
-      return NextResponse.rewrite(url);
+      return NextResponse.rewrite(url, { request: { headers: requestHeaders } });
     }
 
     // Org existence and membership checks happen in the app layouts/pages so

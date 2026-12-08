@@ -1419,6 +1419,7 @@ export class TasksController {
     return await this.attachmentsService.getAttachmentDownloadUrl(
       organizationId,
       attachmentId,
+      { entityType: 'task', entityId: taskId },
     );
   }
 
@@ -1505,14 +1506,17 @@ export class TasksController {
     await this.tasksService.verifyTaskAccess(organizationId, taskId);
 
     // Fetch attachment details before deleting for audit trail
+    const taskScope = { entityType: 'task' as const, entityId: taskId };
     const attachment = await this.attachmentsService.getAttachmentById(
       organizationId,
       attachmentId,
+      taskScope,
     );
 
     await this.attachmentsService.deleteAttachment(
       organizationId,
       attachmentId,
+      taskScope,
     );
 
     return {

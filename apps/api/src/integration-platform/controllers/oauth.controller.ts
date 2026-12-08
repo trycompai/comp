@@ -14,6 +14,7 @@ import {
 import { ApiTags, ApiSecurity, ApiOperation } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { randomBytes, createHash } from 'crypto';
+import { db } from '@db';
 import { auth } from '../../auth/auth.server';
 import { HybridAuthGuard } from '../../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../../auth/permission.guard';
@@ -561,17 +562,24 @@ export class OAuthController {
       };
     }
 
-    const sessionData = session.session as Record<string, unknown> | undefined;
-    const activeOrgRaw = sessionData?.activeOrganizationId;
-    const activeOrganizationId =
-      typeof activeOrgRaw === 'string' ? activeOrgRaw : undefined;
-    if (
-      activeOrganizationId &&
-      activeOrganizationId !== oauthState.organizationId
-    ) {
+    // The state binds the organization the flow was started for (the page
+    // organization, which can differ from the session's active one when
+    // another tab switched it). Require that the user is still an active
+    // member there.
+    const member = await db.member.findFirst({
+      where: {
+        userId: sessionUserId,
+        organizationId: oauthState.organizationId,
+        isActive: true,
+        deactivated: false,
+      },
+      select: { id: true },
+    });
+    if (!member) {
       return {
         reason: 'organization_mismatch',
-        message: 'OAuth flow organization does not match the active session.',
+        message:
+          'You are no longer an active member of the organization this OAuth flow was started for.',
       };
     }
 

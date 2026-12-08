@@ -1,13 +1,10 @@
-'use server';
+import 'server-only';
 
 import { client } from '@trycompai/kv';
+import { randomUUID } from 'node:crypto';
 
-// Generate URL-safe unique IDs using Math.random and Date.now
-const generateSetupId = (): string => {
-  const timestamp = Date.now().toString(36);
-  const randomPart = Math.random().toString(36).substring(2, 8);
-  return `${timestamp}${randomPart}`.substring(0, 12);
-};
+// Setup ids act as bearer handles in URLs, so they must be unguessable.
+const generateSetupId = (): string => randomUUID();
 
 export interface SetupSession {
   id: string;

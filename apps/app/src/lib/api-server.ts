@@ -1,4 +1,5 @@
 import { env } from '@/env.mjs';
+import { URL_ORGANIZATION_HEADER } from '@/lib/url-organization';
 import { headers } from 'next/headers';
 
 export interface ApiResponse<T = unknown> {
@@ -14,8 +15,9 @@ interface CallOptions {
 
 /**
  * Server-side API client for calling our internal NestJS API from server components.
- * Forwards cookies for authentication — API resolves the session (including
- * activeOrganizationId) via better-auth, so no X-Organization-Id header is needed.
+ * Forwards cookies for authentication, and the organization in the page URL as
+ * X-Organization-Id (see url-organization.ts). Outside an org URL the API uses
+ * the session's active organization.
  */
 async function call<T = unknown>(
   endpoint: string,
@@ -33,6 +35,10 @@ async function call<T = unknown>(
   const cookieHeader = headerStore.get('cookie');
   if (cookieHeader) {
     requestHeaders['Cookie'] = cookieHeader;
+  }
+  const urlOrganizationId = headerStore.get(URL_ORGANIZATION_HEADER);
+  if (urlOrganizationId) {
+    requestHeaders['X-Organization-Id'] = urlOrganizationId;
   }
 
   try {

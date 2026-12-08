@@ -5,7 +5,8 @@ import {
   PolicyAcknowledgmentInvalidationDialog,
 } from '@/components/policies/PolicyAcknowledgmentInvalidationDialog';
 import type { Policy } from '@db';
-import { useRouter } from 'next/navigation';
+import { URL_ORGANIZATION_HEADER } from '@/lib/url-organization';
+import { useParams, useRouter } from 'next/navigation';
 import { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -56,6 +57,7 @@ export function usePublishAllPoliciesAction({
   unpublishedPolicies: PublishablePolicy[];
 }) {
   const router = useRouter();
+  const { orgId } = useParams<{ orgId: string }>();
   const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const isPublishingRef = useRef(false);
@@ -74,7 +76,12 @@ export function usePublishAllPoliciesAction({
     try {
       const response = await fetch('/api/policies/publish-all', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          // Publish in the organization this page shows, not the session's
+          // active one (another tab can switch it). The API checks membership.
+          ...(orgId ? { [URL_ORGANIZATION_HEADER]: orgId } : {}),
+        },
         credentials: 'include',
       });
 

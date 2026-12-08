@@ -1,9 +1,9 @@
 import { db } from '@db';
 import { logger } from '../../logger';
 import type { ExistingEmbedding } from '../core/find-existing-embeddings';
+import { deleteSourceEmbeddings } from '../core/delete-embeddings';
 import {
   needsUpdate,
-  deleteOldEmbeddings,
   createChunkItems,
   upsertChunks,
   initSyncStats,
@@ -59,7 +59,11 @@ async function syncSingleContext(
   }
 
   // Delete old embeddings if they exist
-  await deleteOldEmbeddings(existingEmbeddings, { contextId: context.id });
+  await deleteSourceEmbeddings({
+    organizationId,
+    sourceType: 'context',
+    sourceId: context.id,
+  });
 
   // Create new embeddings
   const contextText = `Question: ${context.question}\n\nAnswer: ${context.answer}`;

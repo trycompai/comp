@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { jsPDF } from 'jspdf';
 import type { QuestionAnswer } from './question-parser';
+import { toSafeCsvCell } from '../../utils/csv';
 
 export type ExportFormat = 'pdf' | 'csv' | 'xlsx';
 
@@ -87,11 +88,11 @@ export function generateCSV(questionsAndAnswers: QuestionAnswer[]): string {
     ['#', 'Question', 'Answer'],
     ...questionsAndAnswers.map((qa, index) => [
       String(index + 1),
-      qa.question.replace(/"/g, '""'),
-      (qa.answer || '').replace(/"/g, '""'),
+      qa.question,
+      qa.answer || '',
     ]),
   ];
-  return rows.map((row) => row.map((cell) => `"${cell}"`).join(',')).join('\n');
+  return rows.map((row) => row.map(toSafeCsvCell).join(',')).join('\n');
 }
 
 /**

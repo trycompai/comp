@@ -17,3 +17,21 @@ export function organizationFilter(organizationId: string): string {
   }
   return `organizationId = "${organizationId}"`;
 }
+
+/** Source ids are prefixed CUIDs; anything else must never reach a filter string. */
+const SOURCE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Builds a quoted, comma-separated id list for an Upstash `IN` / `NOT IN`
+ * clause. Throws on any id that could alter the filter expression.
+ */
+export function quotedIdList(ids: Iterable<string>): string {
+  return [...ids]
+    .map((id) => {
+      if (!SOURCE_ID_PATTERN.test(id)) {
+        throw new Error('Invalid source id for vector filter');
+      }
+      return `"${id}"`;
+    })
+    .join(', ');
+}

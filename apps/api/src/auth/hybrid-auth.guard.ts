@@ -205,7 +205,17 @@ export class HybridAuthGuard implements CanActivate {
         );
       }
 
-      const organizationId = sessionData.activeOrganizationId;
+      // The org the page is on (`X-Organization-Id`, from the app URL) wins
+      // over the session's active org, which another tab can switch. It is
+      // honored only where the active-membership check below runs;
+      // @SkipOrgCheck routes keep the session's value.
+      const rawRequestedOrgId = request.headers['x-organization-id'];
+      const requestedOrgId =
+        skipOrgCheck || typeof rawRequestedOrgId !== 'string'
+          ? undefined
+          : rawRequestedOrgId.trim();
+      const organizationId =
+        requestedOrgId || sessionData.activeOrganizationId;
       if (!organizationId && !skipOrgCheck) {
         throw new UnauthorizedException(
           'No active organization. Please select an organization.',

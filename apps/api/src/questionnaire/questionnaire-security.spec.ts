@@ -129,7 +129,7 @@ describe('questionnaire API authorization replaces public Trigger tokens', () =>
     );
     expect(mockPermission).toHaveBeenCalledWith(
       expect.objectContaining({
-        body: { permissions: { questionnaire: ['update'] } },
+        body: { permissions: { questionnaire: ['update'] }, organizationId },
       }),
     );
   });
@@ -150,7 +150,7 @@ describe('questionnaire API authorization replaces public Trigger tokens', () =>
     );
     expect(mockPermission).toHaveBeenCalledWith(
       expect.objectContaining({
-        body: { permissions: { questionnaire: ['create'] } },
+        body: { permissions: { questionnaire: ['create'] }, organizationId },
       }),
     );
   });
