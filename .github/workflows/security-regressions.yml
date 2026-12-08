@@ -183,7 +183,7 @@ jobs:
           src/components/ai-elements/message.test.tsx
       - name: Integration check outbound destination regressions
         working-directory: packages/integration-platform
-        run: bun test src/runtime/__tests__/outbound-policy.test.ts src/runtime/__tests__/check-context.test.ts
+        run: bun test src/runtime/__tests__/outbound-policy.test.ts src/runtime/__tests__/allowed-private-networks.test.ts src/runtime/__tests__/check-context.test.ts
       - name: Editor attachment preview regressions
         working-directory: packages/ui
         run: >-

@@ -1,6 +1,10 @@
 import type { LookupAddress } from 'node:dns';
 import type { LookupFunction } from 'node:net';
 import type { Agent } from 'undici';
+import {
+  ALLOWED_PRIVATE_NETWORKS_ENV,
+  parseAllowedPrivateNetworks,
+} from './allowed-private-networks';
 
 /** Loopback, private, link-local (incl. cloud metadata), CGNAT, multicast and other non-public ranges. */
 const NON_PUBLIC_RANGES: Array<[address: string, prefix: number, family: 'ipv4' | 'ipv6']> = [
@@ -76,7 +80,21 @@ export function loadGuard(): DestinationGuard {
   }
   const globalUnicastV6 = new BlockList();
   globalUnicastV6.addSubnet(GLOBAL_UNICAST_V6[0], GLOBAL_UNICAST_V6[1], 'ipv6');
+  const operatorAllowed = new BlockList();
+  const allowedNetworks = parseAllowedPrivateNetworks({
+    value: process.env[ALLOWED_PRIVATE_NETWORKS_ENV],
+    isIP,
+  });
+  for (const { address, prefix, family } of allowedNetworks) {
+    operatorAllowed.addSubnet(address, prefix, family);
+  }
+  const isOperatorAllowed = (address: string) => {
+    const family = isIP(address);
+    if (family === 0) return false;
+    return operatorAllowed.check(address, family === 6 ? 'ipv6' : 'ipv4');
+  };
   const isPublicIp = (address: string) => {
+    if (isOperatorAllowed(address)) return true;
     const family = isIP(address);
     if (family === 6) {
       return globalUnicastV6.check(address, 'ipv6') && !nonPublic.check(address, 'ipv6');
@@ -89,6 +107,11 @@ export function loadGuard(): DestinationGuard {
     dispatcher: new Agent({ connect: { lookup: createPublicOnlyLookup(isPublicIp) } }),
   };
   return loadedGuard;
+}
+
+/** Drops the cached guard so the next request re-reads the operator allowlist. */
+export function resetDestinationGuard(): void {
+  loadedGuard = undefined;
 }
 
 /**
