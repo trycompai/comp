@@ -91,6 +91,7 @@ jobs:
           src/vector-store/lib/core/delete-embeddings.spec.ts
           src/vector-store/lib/core/find-similar-live-sources.spec.ts
           src/auth/hybrid-auth-request-org.spec.ts
+          src/integration-platform/controllers/oauth.controller.spec.ts
           src/email
           src/questionnaire/questionnaire.controller.spec.ts --runInBand
       - name: Apply every migration to an empty database
