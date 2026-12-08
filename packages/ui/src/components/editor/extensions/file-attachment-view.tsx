@@ -7,7 +7,11 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { cn } from '../../../utils';
 import { Button } from '../../button';
-import { toSafeAttachmentUrl } from '../utils/safe-attachment-url';
+import {
+  ATTACHMENT_WINDOW_FEATURES,
+  toSafeAttachmentUrl,
+  toTrustedStoredAttachmentUrl,
+} from '../utils/safe-attachment-url';
 import type { FileAttachmentAttributes } from './file-attachment';
 
 type FileAttachmentViewProps = ReactNodeViewProps & {
@@ -28,9 +32,11 @@ export function FileAttachmentView({
   extension,
 }: FileAttachmentViewProps) {
   const { name, size, downloadUrl: storedDownloadUrl, type: fileType, id } = node.attrs;
-  const downloadUrl = toSafeAttachmentUrl(storedDownloadUrl);
   const editable = editor.isEditable;
   const resolveDownloadUrl = extension?.options?.getDownloadUrl;
+  // With an id and a resolver, the URL always comes from the API, never from document content.
+  const resolvesFromId = Boolean(resolveDownloadUrl && id);
+  const downloadUrl = resolvesFromId ? null : toTrustedStoredAttachmentUrl(storedDownloadUrl);
   const onDelete = extension?.options?.onDelete;
 
   // State to track the current image URL (may be refreshed)
@@ -81,7 +87,7 @@ export function FileAttachmentView({
     }
 
     try {
-      const freshUrl = await resolveDownloadUrl(id);
+      const freshUrl = toSafeAttachmentUrl(await resolveDownloadUrl(id));
       if (!freshUrl) {
         throw new Error('Failed to refresh download URL');
       }
@@ -99,7 +105,7 @@ export function FileAttachmentView({
   };
 
   const showImagePreview =
-    Boolean(imageUrl || downloadUrl) && (fileType?.startsWith('image/') || hasImageExtension(name));
+    Boolean(imageUrl || downloadUrl || resolvesFromId) && (fileType?.startsWith('image/') || hasImageExtension(name));
 
   // Refresh image URL when it expires
   const refreshImageUrl = async () => {
@@ -107,7 +113,7 @@ export function FileAttachmentView({
 
     setIsRefreshing(true);
     try {
-      const freshUrl = await resolveDownloadUrl(id);
+      const freshUrl = toSafeAttachmentUrl(await resolveDownloadUrl(id));
       if (freshUrl) {
         setImageUrl(freshUrl);
         // Update the node attributes so the refreshed URL persists
@@ -142,7 +148,8 @@ export function FileAttachmentView({
   const handleImageClick = () => {
     const urlToOpen = imageUrl || downloadUrl;
     if (urlToOpen) {
-      window.open(urlToOpen, '_blank');
+      const opened = window.open(urlToOpen, '_blank', ATTACHMENT_WINDOW_FEATURES);
+      if (opened) opened.opener = null;
     }
   };
 
@@ -180,6 +187,7 @@ export function FileAttachmentView({
           }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
+          {(imageUrl || downloadUrl) && (
           <img
             src={imageUrl || downloadUrl || ''}
             alt={name}
@@ -192,6 +200,7 @@ export function FileAttachmentView({
               handleImageClick();
             }}
           />
+          )}
           <div className="absolute top-2 right-2 flex gap-1 rounded-md bg-background/80 p-1 shadow-sm">
             {(imageUrl || downloadUrl) && (
               <Button
@@ -252,7 +261,7 @@ export function FileAttachmentView({
               <span className="text-xs text-muted-foreground">{formatFileSize(size)}</span>
             )}
           </div>
-          {downloadUrl && (
+          {(downloadUrl || resolvesFromId) && (
             <Button
               type="button"
               variant="ghost"

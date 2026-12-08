@@ -17,9 +17,14 @@ const docWith = (attrs: Record<string, unknown>): JSONContent => ({
   content: [{ type: 'paragraph', content: [{ type: 'fileAttachment', attrs }] }],
 });
 
-function TestEditor({ content }: { content: JSONContent }) {
+type Resolver = (attachmentId: string) => Promise<string | null>;
+
+function TestEditor({ content, resolver }: { content: JSONContent; resolver?: Resolver }) {
   const editor = useEditor({
-    extensions: [StarterKit, FileAttachment],
+    extensions: [
+      StarterKit,
+      resolver ? FileAttachment.configure({ getDownloadUrl: resolver }) : FileAttachment,
+    ],
     content,
     editable: false,
     immediatelyRender: true,
@@ -29,13 +34,13 @@ function TestEditor({ content }: { content: JSONContent }) {
 
 let mounted: { container: HTMLDivElement; root: Root } | null = null;
 
-const renderEditor = async (content: JSONContent) => {
+const renderEditor = async (content: JSONContent, resolver?: Resolver) => {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
   mounted = { container, root };
   await act(async () => {
-    root.render(<TestEditor content={content} />);
+    root.render(<TestEditor content={content} resolver={resolver} />);
   });
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -102,31 +107,79 @@ describe('FileAttachmentView URL scheme check', () => {
     expect(container.querySelector('button[title="Download file"]')).toBeNull();
   });
 
-  it('still shows and opens an https image URL', async () => {
+  it('opens a same-origin image URL without opener or referrer', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const sameOrigin = `${window.location.origin}/files/probe.png`;
     const container = await renderEditor(
-      docWith({ id: 'att_1', name: 'probe.png', type: 'image/png', downloadUrl: HTTPS_URL }),
+      docWith({ id: '', name: 'probe.png', type: 'image/png', downloadUrl: sameOrigin }),
     );
 
+    const img = container.querySelector<HTMLImageElement>('img[alt="probe.png"]');
+    expect(img?.getAttribute('src')).toBe(sameOrigin);
+
+    await act(async () => {
+      img?.click();
+    });
+    expect(open).toHaveBeenCalledWith(sameOrigin, '_blank', 'noopener,noreferrer');
+  });
+});
+
+describe('FileAttachmentView stored URL host check', () => {
+  const ATTACKER_URL = 'https://attacker.example/phish.png';
+
+  it('does not load, open or fetch a foreign-host URL without a resolver', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const container = await renderEditor(
+      docWith({ id: '', name: 'probe.png', type: 'image/png', downloadUrl: ATTACKER_URL }),
+    );
+
+    expect(container.innerHTML).not.toContain('attacker.example');
+    expect(container.querySelector('img[alt="probe.png"]')).toBeNull();
+    expect(container.querySelector('button[title="Download file"]')).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('ignores the stored URL and re-resolves from the attachment id', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const resolver = vi.fn<Resolver>().mockResolvedValue(HTTPS_URL);
+    const container = await renderEditor(
+      docWith({ id: 'att_1', name: 'probe.png', type: 'image/png', downloadUrl: ATTACKER_URL }),
+      resolver,
+    );
+
+    expect(resolver).toHaveBeenCalledWith('att_1');
+    expect(container.innerHTML).not.toContain('attacker.example');
     const img = container.querySelector<HTMLImageElement>('img[alt="probe.png"]');
     expect(img?.getAttribute('src')).toBe(HTTPS_URL);
 
     await act(async () => {
       img?.click();
     });
-    expect(open).toHaveBeenCalledWith(HTTPS_URL, '_blank');
+    expect(open).toHaveBeenCalledWith(HTTPS_URL, '_blank', 'noopener,noreferrer');
   });
 
-  it('still shows a download button for an https file URL', async () => {
+  it('downloads a file through the resolver, not the stored URL', async () => {
+    const resolver = vi.fn<Resolver>().mockResolvedValue(HTTPS_URL);
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('x', { status: 200 }));
+    window.URL.createObjectURL = vi.fn(() => 'blob:x');
+    window.URL.revokeObjectURL = vi.fn();
     const container = await renderEditor(
-      docWith({
-        id: 'att_2',
-        name: 'report.pdf',
-        type: 'application/pdf',
-        downloadUrl: 'https://files.example.com/bucket/report.pdf',
-      }),
+      docWith({ id: 'att_2', name: 'report.pdf', type: 'application/pdf', downloadUrl: ATTACKER_URL }),
+      resolver,
     );
 
-    expect(container.querySelector('button[title="Download file"]')).not.toBeNull();
+    const button = container.querySelector<HTMLButtonElement>('button[title="Download file"]');
+    expect(button).not.toBeNull();
+    await act(async () => {
+      button?.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(resolver).toHaveBeenCalledWith('att_2');
+    expect(fetchSpy).toHaveBeenCalledWith(HTTPS_URL);
+    expect(fetchSpy).not.toHaveBeenCalledWith(ATTACKER_URL);
   });
 });
