@@ -110,7 +110,10 @@ describe('QuestionnaireService', () => {
       '@/trigger/questionnaire/answer-question-helpers',
     );
 
-    const run = async (source?: 'internal' | 'external') => {
+    const run = async (
+      source?: 'internal' | 'external',
+      retrieval?: { audience: 'internal' | 'external' },
+    ) => {
       extractContentFromFile.mockResolvedValue('content');
       parseQuestionsAndAnswers.mockResolvedValue([
         { question: 'Where do we ship certificates?', answer: null },
@@ -130,18 +133,25 @@ describe('QuestionnaireService', () => {
         format: 'csv',
         source,
       };
-      await service.autoAnswerAndExport(dto);
+      await service.autoAnswerAndExport(dto, retrieval);
       return generateAnswerWithRAGBatch.mock.calls[0];
     };
 
     it('restricts token (external) answers to external-facing sources', async () => {
-      const [, orgId, retrieval] = await run('external');
+      const [, orgId, retrieval] = await run('external', {
+        audience: 'external',
+      });
       expect(orgId).toBe('org_123');
       expect(retrieval).toEqual({ audience: 'external' });
     });
 
     it('keeps full retrieval for internal answers', async () => {
       const [, , retrieval] = await run();
+      expect(retrieval).toEqual({ audience: 'internal' });
+    });
+
+    it('keeps full retrieval for a member upload labelled external', async () => {
+      const [, , retrieval] = await run('external');
       expect(retrieval).toEqual({ audience: 'internal' });
     });
   });

@@ -112,6 +112,7 @@ export class QuestionnaireService {
 
   async autoAnswerAndExport(
     dto: ExportQuestionnaireDto,
+    retrieval: RetrievalOptions = { audience: 'internal' },
   ): Promise<QuestionnaireExportResult> {
     let uploadInfo: { s3Key: string; fileSize: number } | null = null;
     if (dto.fileData) {
@@ -152,7 +153,7 @@ export class QuestionnaireService {
         answer: null,
       })),
       dto.organizationId,
-      { audience: dto.source === 'external' ? 'external' : 'internal' },
+      retrieval,
     );
     this.logger.log('Generated questionnaire answers', {
       questionCount: answered.length,
