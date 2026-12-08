@@ -1,5 +1,6 @@
 import type { Host } from '@/app/(app)/[orgId]/people/devices/types';
 import { getFleetInstance } from '@/lib/fleet';
+import { getOwnedLabelHosts } from '@/lib/fleet-label-hosts';
 import { getOrgIsInternal } from '@/lib/org-participation';
 import { requireApiPermission } from '@/lib/permissions.server';
 import { db } from '@db/server';
@@ -33,12 +34,16 @@ export async function GET(req: Request) {
         userId: employee.userId,
         userName: employee.user?.name,
         memberId: employee.id,
-        response: await fleet.get(`/labels/${employee.fleetDmLabelId}/hosts`),
+        hosts: await getOwnedLabelHosts({
+          fleet,
+          labelId: employee.fleetDmLabelId,
+          ownerId: employee.id,
+        }),
       })),
   );
 
   const hostRequests = labelIdsResponses.flatMap((entry) =>
-    entry.response.data.hosts.map((host: { id: number }) => ({
+    entry.hosts.map((host) => ({
       userId: entry.userId,
       hostId: host.id,
       memberId: entry.memberId,

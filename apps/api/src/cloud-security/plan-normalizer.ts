@@ -1,4 +1,5 @@
 import type { AwsCommandStep, FixPlan } from './ai-remediation.prompt';
+import { filterValidIamActions } from './iam-permission-script';
 import { logGroupNameFromArn } from './providers/aws/cloudwatch.adapter';
 
 /**
@@ -74,7 +75,9 @@ export function normalizeFixPlan(
   const securityGroupId = extractSecurityGroupId(context.resourceId);
   return {
     ...plan,
-    requiredPermissions: removeS3AclPermissions(plan.requiredPermissions),
+    requiredPermissions: filterValidIamActions(
+      removeS3AclPermissions(plan.requiredPermissions),
+    ),
     readSteps: normalizeStepList(plan.readSteps, securityGroupId),
     fixSteps: normalizeStepList(plan.fixSteps, securityGroupId),
     rollbackSteps: normalizeStepList(plan.rollbackSteps, securityGroupId),

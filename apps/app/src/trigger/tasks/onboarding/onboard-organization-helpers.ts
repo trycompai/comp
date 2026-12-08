@@ -765,7 +765,8 @@ export async function createVendorsFromData(
       return existing;
     }
 
-    // If vendor has no website, try to find it in GlobalVendors
+    // If vendor has no website, try to find it in GlobalVendors. Only curated
+    // or approved rows count: tenants can write rows with any name and URL.
     let websiteToUse = vendor.vendor_website;
     if (!websiteToUse || !websiteToUse.trim()) {
       const globalVendor = await db.globalVendors.findFirst({
@@ -774,10 +775,11 @@ export async function createVendorsFromData(
             equals: vendor.vendor_name,
             mode: 'insensitive',
           },
+          OR: [{ tenantSubmitted: false }, { approved: true }],
         },
         select: { website: true },
       });
-      
+
       if (globalVendor?.website) {
         logger.info(`Enriched vendor ${vendor.vendor_name} with website from GlobalVendors: ${globalVendor.website}`);
         websiteToUse = globalVendor.website;

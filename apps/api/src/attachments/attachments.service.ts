@@ -23,6 +23,10 @@ import { AttachmentResponseDto } from '../tasks/dto/task-responses.dto';
 import { UploadAttachmentDto } from './upload-attachment.dto';
 import { UploadsService } from '../uploads/uploads.service';
 import { validateFileContent } from '../utils/file-type-validation';
+import {
+  assertAllowedUploadFileType,
+  getSafeSignedUrlResponseHeaders,
+} from './upload-file-policy';
 
 @Injectable()
 export class AttachmentsService {
@@ -59,68 +63,10 @@ export class AttachmentsService {
     userId?: string,
   ): Promise<AttachmentResponseDto> {
     try {
-      // Blocked file extensions for security
-      const BLOCKED_EXTENSIONS = [
-        'exe',
-        'bat',
-        'cmd',
-        'com',
-        'scr',
-        'msi', // Windows executables
-        'js',
-        'vbs',
-        'vbe',
-        'wsf',
-        'wsh',
-        'ps1', // Scripts
-        'sh',
-        'bash',
-        'zsh', // Shell scripts
-        'dll',
-        'sys',
-        'drv', // System files
-        'app',
-        'deb',
-        'rpm', // Application packages
-        'jar', // Java archives (can execute)
-        'pif',
-        'lnk',
-        'cpl', // Shortcuts and control panel
-        'hta',
-        'reg', // HTML apps and registry
-      ];
-
-      // Blocked MIME types for security
-      const BLOCKED_MIME_TYPES = [
-        'application/x-msdownload', // .exe
-        'application/x-msdos-program',
-        'application/x-executable',
-        'application/x-sh', // Shell scripts
-        'application/x-bat', // Batch files
-        'text/x-sh',
-        'text/x-python',
-        'text/x-perl',
-        'text/x-ruby',
-        'application/x-httpd-php', // PHP files
-        'application/x-javascript', // Executable JS (not JSON)
-        'application/javascript',
-        'text/javascript',
-      ];
-
-      // Validate file extension
-      const fileExt = uploadDto.fileName.split('.').pop()?.toLowerCase();
-      if (fileExt && BLOCKED_EXTENSIONS.includes(fileExt)) {
-        throw new BadRequestException(
-          `File extension '.${fileExt}' is not allowed for security reasons`,
-        );
-      }
-
-      // Validate MIME type
-      if (BLOCKED_MIME_TYPES.includes(uploadDto.fileType.toLowerCase())) {
-        throw new BadRequestException(
-          `File type '${uploadDto.fileType}' is not allowed for security reasons`,
-        );
-      }
+      assertAllowedUploadFileType({
+        fileName: uploadDto.fileName,
+        fileType: uploadDto.fileType,
+      });
 
       // Resolve the file content from either inline base64 (UI/direct callers)
       // or a presigned-upload s3Key (AI/MCP clients — avoids slow base64 through
@@ -426,6 +372,7 @@ export class AttachmentsService {
     const getCommand = new GetObjectCommand({
       Bucket: this.bucketName,
       Key: s3Key,
+      ...getSafeSignedUrlResponseHeaders(s3Key),
     });
 
     return getSignedUrl(this.s3Client, getCommand, {
@@ -441,6 +388,9 @@ export class AttachmentsService {
     entityType: string,
     entityId: string,
   ): Promise<string> {
+    // Evidence-form uploads reach here with a caller-supplied name and type.
+    assertAllowedUploadFileType({ fileName, fileType: contentType });
+
     const fileId = randomBytes(16).toString('hex');
     const sanitizedFileName = this.sanitizeFileName(fileName);
     const timestamp = Date.now();

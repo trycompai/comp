@@ -251,8 +251,10 @@ export class DevicesService {
     }
 
     try {
-      const labelHosts =
-        await this.fleetService.getHostsByLabel(fleetDmLabelId);
+      const labelHosts = await this.fleetService.getHostsByLabel({
+        labelId: fleetDmLabelId,
+        ownerId: organizationId,
+      });
 
       if (!labelHosts.hosts || labelHosts.hosts.length === 0) {
         return [];
@@ -283,8 +285,10 @@ export class DevicesService {
     }
 
     try {
-      const labelHosts =
-        await this.fleetService.getHostsByLabel(fleetDmLabelId);
+      const labelHosts = await this.fleetService.getHostsByLabel({
+        labelId: fleetDmLabelId,
+        ownerId: memberId,
+      });
 
       if (!labelHosts.hosts || labelHosts.hosts.length === 0) {
         return [];

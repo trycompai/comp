@@ -5,7 +5,6 @@ import {
   IsNotEmpty,
   IsOptional,
   IsBoolean,
-  IsNumber,
   MaxLength,
 } from 'class-validator';
 import { Departments } from '@db';
@@ -51,15 +50,6 @@ export class CreatePeopleDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
-
-  @ApiProperty({
-    description: 'FleetDM label ID for member devices',
-    example: 123,
-    required: false,
-  })
-  @IsOptional()
-  @IsNumber()
-  fleetDmLabelId?: number;
 
   @ApiProperty({
     description: 'Job title for the member',

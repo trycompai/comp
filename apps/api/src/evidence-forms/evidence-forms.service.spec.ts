@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import type { AuthContext } from '@/auth/types';
 import { EvidenceFormsService } from './evidence-forms.service';
 import type { AttachmentsService } from '@/attachments/attachments.service';
@@ -100,6 +101,61 @@ describe('EvidenceFormsService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  describe('file uploads', () => {
+    const toBase64 = (text: string) => Buffer.from(text).toString('base64');
+
+    it.each([
+      ['page.html', 'text/html', '<html><script>alert(1)</script></html>'],
+      ['evil.svg', 'image/svg+xml', '<svg onload="alert(1)"/>'],
+      ['run.js', 'text/javascript', 'alert(1)'],
+      ['notes.pdf', 'text/html', '<script>alert(1)</script>'],
+      ['report.pdf', 'application/pdf', '<script>alert(1)</script>'],
+    ])(
+      'rejects %s (%s) on both upload endpoints before storing it',
+      async (fileName, fileType, content) => {
+        const payload = { fileName, fileType, fileData: toBase64(content) };
+
+        await expect(
+          service.uploadFile({
+            organizationId: 'org_123',
+            authContext,
+            payload: { formType: 'meeting', ...payload },
+          }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        await expect(
+          service.uploadSubmission({
+            organizationId: 'org_123',
+            formType: 'meeting',
+            userId: 'usr_reviewer',
+            payload,
+          }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(attachmentsServiceMock.uploadToS3).not.toHaveBeenCalled();
+      },
+    );
+
+    it('stores a valid PDF evidence file', async () => {
+      (attachmentsServiceMock.uploadToS3 as jest.Mock).mockResolvedValue(
+        'org_123/attachments/evidence-forms/meeting/key-report.pdf',
+      );
+      getPresignedDownloadUrlMock.mockResolvedValue('https://signed/file');
+
+      const result = await service.uploadFile({
+        organizationId: 'org_123',
+        authContext,
+        payload: {
+          formType: 'meeting',
+          fileName: 'report.pdf',
+          fileType: 'application/pdf',
+          fileData: toBase64('%PDF-1.4 minutes'),
+        },
+      });
+
+      expect(attachmentsServiceMock.uploadToS3).toHaveBeenCalledTimes(1);
+      expect(result.fileKey).toContain('report.pdf');
+    });
   });
 
   describe('getFormStatuses', () => {

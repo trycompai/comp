@@ -17,6 +17,7 @@ import { startPreview, startSingleFix } from '../actions/single-fix';
 import { AcknowledgmentPanel } from './AcknowledgmentPanel';
 import { extractJsonSegments } from './extract-json-segments';
 import { PermissionErrorPanel } from './PermissionErrorPanel';
+import { type RemediationRequestPlan, RemediationRequestSteps } from './RemediationRequestSteps';
 
 interface PreviewProgress {
   phase: 'analyzing' | 'complete' | 'failed';
@@ -70,6 +71,9 @@ interface PreviewData {
   missingPermissions?: string[];
   permissionFixScript?: string;
   allRequiredPermissions?: string[];
+  /** Azure: the exact requests that will be sent, and the token that pins execution to them. */
+  plan?: RemediationRequestPlan;
+  approvalToken?: string;
 }
 
 const RISK_STYLES: Record<string, string> = {
@@ -488,6 +492,7 @@ export function RemediationDialog({
         checkResultId,
         remediationKey,
         acknowledgment: acknowledgment ?? undefined,
+        approvalToken: preview?.approvalToken,
       });
       if (result.error || !result.data) {
         setError(result.error || 'Failed to start fix');
@@ -516,7 +521,8 @@ export function RemediationDialog({
   // an empty/unusable plan). Block Apply so the user can't submit a no-op that
   // fails server-side — they can Cancel and re-open to regenerate.
   const hasNothingToApply =
-    !isGuided && (preview?.apiCalls?.length ?? 0) === 0;
+    !isGuided &&
+    (preview?.plan ? preview.plan.fixSteps.length : (preview?.apiCalls?.length ?? 0)) === 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -691,7 +697,9 @@ export function RemediationDialog({
                   </div>
 
                   {/* API calls — collapsible if many */}
-                  {preview.apiCalls.length > 0 && (
+                  {preview.plan && <RemediationRequestSteps plan={preview.plan} />}
+
+                  {!preview.plan && preview.apiCalls.length > 0 && (
                     <details className="text-xs" open>
                       <summary className="cursor-pointer text-muted-foreground font-medium">
                         {preview.apiCalls.length} API calls
@@ -766,7 +774,9 @@ export function RemediationDialog({
                         className="mt-0.5 shrink-0"
                       />
                       <span>
-                        I have reviewed the changes above and understand this will modify my cloud infrastructure.
+                        {preview.plan
+                          ? 'I have reviewed the exact API calls above and understand they will modify my cloud infrastructure.'
+                          : 'I have reviewed the changes above and understand this will modify my cloud infrastructure.'}
                       </span>
                     </label>
                   )}

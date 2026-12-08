@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AZURE_EXECUTION_POLICY } from './cloud-remediation-prompt-rules';
 
 export const azureApiStepSchema = z.object({
   method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
@@ -72,8 +73,7 @@ All URLs follow: https://management.azure.com/{scope}/providers/{resourceProvide
 
 ### Role Assignments (IAM)
 - GET: https://management.azure.com/{scope}/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01
-- PUT: .../roleAssignments/{assignmentId}?api-version=2022-04-01
-- DELETE: Same URL (rollback only)
+- Role assignments are read-only for auto-fix: set canAutoFix=false for findings that need role changes
 
 ### AKS Clusters
 - GET: https://management.azure.com/subscriptions/{sub}/resourceGroups/{rg}/providers/Microsoft.ContainerService/managedClusters/{name}?api-version=2024-01-01
@@ -100,7 +100,7 @@ All URLs follow: https://management.azure.com/{scope}/providers/{resourceProvide
 - Enable security features (soft delete, purge protection, TDE, HTTPS-only)
 - Restrict network access (NSG rules, Key Vault network ACLs)
 - Enable logging/auditing (diagnostic settings, SQL auditing)
-- Remove overly permissive NSG rules
+- Restrict overly permissive NSG rules (PUT the rule with a narrower source)
 - ALWAYS provide rollback steps
 
 ## canAutoFix = false (ONLY these specific cases)
@@ -178,7 +178,9 @@ canAutoFix should be TRUE for almost everything. Only set false for:
 - Parse resourceId from the finding evidence to build API URLs
 - The resourceId in evidence is a FULL ARM path like /subscriptions/xxx/resourceGroups/yyy/providers/Microsoft.Service/type/name — use it directly in URLs
 - For PATCH operations, only include the properties you want to change (Azure merges)
-- After discovery, use EXACT values from readStep responses in fixSteps — the refine step will replace placeholders with real values`;
+- After discovery, use EXACT values from readStep responses in fixSteps — the refine step will replace placeholders with real values
+
+${AZURE_EXECUTION_POLICY}`;
 
 export function buildAzureFixPlanPrompt(finding: {
   title: string;

@@ -14,6 +14,7 @@ import { ProviderRepository } from '../repositories/provider.repository';
 import { CredentialVaultService } from './credential-vault.service';
 import { OAuthCredentialsService } from './oauth-credentials.service';
 import { getStringValue } from '../utils/credential-utils';
+import { assertCheckCredentialsBoundToOrg } from '../utils/aws-external-id-binding';
 
 export type RunAllChecksResult = Awaited<ReturnType<typeof runAllChecks>>;
 
@@ -229,6 +230,11 @@ export class ConnectionCheckRunnerService {
         'No valid credentials found for custom integration',
       );
     }
+    await assertCheckCredentialsBoundToOrg({
+      providerSlug: provider.slug,
+      credentials,
+      organizationId,
+    });
 
     const variables =
       (connection.variables as Record<

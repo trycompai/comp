@@ -6,7 +6,10 @@ import { ProviderRepository } from '../repositories/provider.repository';
 import { CredentialVaultService } from './credential-vault.service';
 import { OAuthCredentialsService } from './oauth-credentials.service';
 
-jest.mock('@db', () => ({ db: {} }));
+const mockFindOrganization = jest.fn();
+jest.mock('@db', () => ({
+  db: { organization: { findUnique: (...args: unknown[]) => mockFindOrganization(...args) } },
+}));
 
 jest.mock('@trycompai/integration-platform', () => ({
   getManifest: jest.fn(),
@@ -120,6 +123,30 @@ describe('ConnectionCheckRunnerService', () => {
       service.runChecks({ connectionId: 'conn_1', organizationId: 'org_1' }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(mockedRunAllChecks).not.toHaveBeenCalled();
+  });
+
+  it("refuses another org's id as External ID before running checks", async () => {
+    mockCredentialVaultService.getDecryptedCredentials.mockResolvedValue({
+      roleArn: 'arn:aws:iam::111111111111:role/x',
+      externalId: 'org_other',
+    });
+    mockFindOrganization.mockResolvedValue({ id: 'org_other' });
+
+    await expect(
+      service.runChecks({ connectionId: 'conn_1', organizationId: 'org_1' }),
+    ).rejects.toThrow(BadRequestException);
+    expect(mockedRunAllChecks).not.toHaveBeenCalled();
+  });
+
+  it('keeps a legacy custom org_ External ID that is no organization', async () => {
+    mockCredentialVaultService.getDecryptedCredentials.mockResolvedValue({
+      roleArn: 'arn:aws:iam::111111111111:role/x',
+      externalId: 'org_custom_value',
+    });
+    mockFindOrganization.mockResolvedValue(null);
+
+    await service.runChecks({ connectionId: 'conn_1', organizationId: 'org_1' });
+    expect(mockedRunAllChecks).toHaveBeenCalled();
   });
 
   it('throws BadRequest for an inactive connection', async () => {

@@ -29,6 +29,7 @@ import { ConnectionService } from '../services/connection.service';
 import { OAuthCredentialsService } from '../services/oauth-credentials.service';
 import { AutoCheckRunnerService } from '../services/auto-check-runner.service';
 import { getManifest, type OAuthConfig } from '@trycompai/integration-platform';
+import { getSafeOAuthReturnUrl } from './oauth-return-url';
 
 interface StartOAuthDto {
   providerSlug: string;
@@ -735,12 +736,16 @@ export class OAuthController {
     params: Record<string, string>,
     organizationId?: string,
   ): string {
-    // Use provided URL or build default with org ID
+    const appUrl = process.env.APP_URL || 'http://localhost:3000';
+    // The stored return URL comes from the caller; follow it only on the app origin.
+    const safeBaseUrl = baseUrl
+      ? getSafeOAuthReturnUrl({ candidate: baseUrl, appUrl })
+      : null;
     let targetUrl: string;
-    if (baseUrl) {
-      targetUrl = baseUrl;
+    if (safeBaseUrl) {
+      targetUrl = safeBaseUrl;
     } else {
-      targetUrl = `${process.env.APP_URL || 'http://localhost:3000'}`;
+      targetUrl = appUrl;
       if (organizationId) {
         targetUrl += `/${organizationId}/integrations`;
       } else {

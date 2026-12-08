@@ -34,6 +34,7 @@ import { OAuthCredentialsService } from '../services/oauth-credentials.service';
 import { ProviderRepository } from '../repositories/provider.repository';
 import { CheckRunRepository } from '../repositories/check-run.repository';
 import { getStringValue } from '../utils/credential-utils';
+import { assertCheckCredentialsBoundToOrg } from '../utils/aws-external-id-binding';
 
 // Class (not interface) so @nestjs/swagger emits a body schema, plus a
 // class-validator decorator so the ValidationPipe whitelist accepts the field.
@@ -198,6 +199,11 @@ export class ChecksController {
         HttpStatus.BAD_REQUEST,
       );
     }
+    await assertCheckCredentialsBoundToOrg({
+      providerSlug: provider.slug,
+      credentials,
+      organizationId,
+    });
 
     // Validate credentials based on auth type
     if (manifest.auth.type === 'oauth2' && !credentials.access_token) {

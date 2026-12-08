@@ -403,6 +403,54 @@ describe('OAuthController', () => {
       expect(redirectUrl).toContain('error=invalid_state');
     });
 
+    it.each(['https://evil.test/steal', 'not-a-url'])(
+      'does not follow an unsafe persisted OAuth return URL: %s',
+      async (redirectUrl) => {
+        mockOAuthStateRepository.findByState.mockResolvedValue({
+          state: 'expired_external',
+          providerSlug: 'github',
+          organizationId: 'org_1',
+          redirectUrl,
+          expiresAt: new Date(Date.now() - 60000),
+        });
+        await controller.oauthCallback(
+          { code: 'code', state: 'expired_external' },
+          mockRequest,
+          mockResponse,
+        );
+        const target = new URL(
+          (mockResponse.redirect as jest.Mock).mock.calls[0][0],
+        );
+        expect(target.origin).toBe(
+          process.env.APP_URL || 'http://localhost:3000',
+        );
+        expect(target.pathname).toBe('/org_1/integrations');
+        expect(target.searchParams.get('error')).toBe('expired_state');
+      },
+    );
+
+    it('follows an app-origin persisted OAuth return URL', async () => {
+      const appUrl = process.env.APP_URL || 'http://localhost:3000';
+      mockOAuthStateRepository.findByState.mockResolvedValue({
+        state: 'expired_app',
+        providerSlug: 'github',
+        organizationId: 'org_1',
+        redirectUrl: `${appUrl}/org_1/tasks/tsk_1?tab=automations`,
+        expiresAt: new Date(Date.now() - 60000),
+      });
+      await controller.oauthCallback(
+        { code: 'code', state: 'expired_app' },
+        mockRequest,
+        mockResponse,
+      );
+      const target = new URL(
+        (mockResponse.redirect as jest.Mock).mock.calls[0][0],
+      );
+      expect(target.pathname).toBe('/org_1/tasks/tsk_1');
+      expect(target.searchParams.get('tab')).toBe('automations');
+      expect(target.searchParams.get('error')).toBe('expired_state');
+    });
+
     it('should redirect with error when state is expired', async () => {
       const expiredDate = new Date(Date.now() - 60000);
       mockOAuthStateRepository.findByState.mockResolvedValue({

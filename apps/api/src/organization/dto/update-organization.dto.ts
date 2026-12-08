@@ -1,4 +1,4 @@
-import { IsBoolean, IsInt, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsOptional, IsString } from 'class-validator';
 
 /**
  * Fields an organization member may update on their own organization.
@@ -33,10 +33,6 @@ export class UpdateOrganizationDto {
   @IsOptional()
   @IsBoolean()
   onboardingCompleted?: boolean;
-
-  @IsOptional()
-  @IsInt()
-  fleetDmLabelId?: number;
 
   @IsOptional()
   @IsBoolean()

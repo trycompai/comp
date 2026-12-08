@@ -585,7 +585,10 @@ export class PeopleService {
 
     if (member.fleetDmLabelId) {
       try {
-        await this.fleetService.removeHostsByLabel(member.fleetDmLabelId);
+        await this.fleetService.removeHostsByLabel({
+          fleetDmLabelId: member.fleetDmLabelId,
+          ownerId: member.id,
+        });
       } catch (fleetError) {
         this.logger.error('Failed to remove Fleet hosts:', fleetError);
       }
@@ -695,9 +698,10 @@ export class PeopleService {
       // Remove hosts from FleetDM before unlinking the device
       if (existingMember.fleetDmLabelId) {
         try {
-          const removalResult = await this.fleetService.removeHostsByLabel(
-            existingMember.fleetDmLabelId,
-          );
+          const removalResult = await this.fleetService.removeHostsByLabel({
+            fleetDmLabelId: existingMember.fleetDmLabelId,
+            ownerId: memberId,
+          });
           this.logger.log(
             `Removed ${removalResult.deletedCount} host(s) from FleetDM for label ${existingMember.fleetDmLabelId}`,
           );
@@ -785,9 +789,10 @@ export class PeopleService {
         );
       }
 
-      const labelHosts = await this.fleetService.getHostsByLabel(
-        member.fleetDmLabelId,
-      );
+      const labelHosts = await this.fleetService.getHostsByLabel({
+        labelId: member.fleetDmLabelId,
+        ownerId: memberId,
+      });
       const hostIds = (labelHosts?.hosts ?? []).map(
         (host: { id: number }) => host.id,
       );
@@ -863,7 +868,7 @@ export class PeopleService {
 
     const [hosts, policyResults] = await Promise.all([
       this.fleetService
-        .getHostsByLabel(member.fleetDmLabelId)
+        .getHostsByLabel({ labelId: member.fleetDmLabelId, ownerId: member.id })
         .then((r) => r?.hosts ?? []),
       db.fleetPolicyResult.findMany({
         where: { userId: member.userId, organizationId },

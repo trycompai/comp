@@ -62,6 +62,11 @@ import {
   validateAwsPartitionConfig,
 } from '../../cloud-security/aws-partition.utils';
 import { getProviderSummary } from '../utils/provider-summary';
+import { resolveAwsExternalId } from '../utils/aws-external-id';
+import {
+  assertAwsExternalIdBoundToOrg,
+  AwsExternalIdNotBoundError,
+} from '../utils/aws-external-id-binding';
 
 // Class (not interface) so @nestjs/swagger can introspect it — interfaces are
 // erased at runtime and produce an empty OpenAPI body schema, which means MCP
@@ -96,7 +101,7 @@ class CreateConnectionDto {
 
   @ApiPropertyOptional({
     description:
-      "Provider-specific credential fields. Keys differ by provider — call get-provider-details for the exact shape. For AWS (Cloud Tests) the fields are: connectionName (display name), awsType ('aws-commercial' or 'aws-govcloud'), roleArn (auditor role), externalId (typically your org id), regions (string array), and optionally remediationRoleArn and awsScanMode ('comp_scanners' or 'security_hub'). Omit credentials for OAuth providers — use POST /v1/integrations/oauth/start instead.",
+      "Provider-specific credential fields. Keys differ by provider — call get-provider-details for the exact shape. For AWS (Cloud Tests) the fields are: connectionName (display name), awsType ('aws-commercial' or 'aws-govcloud'), roleArn (auditor role), externalId (must be your organization id; defaults to it when omitted), regions (string array), and optionally remediationRoleArn and awsScanMode ('comp_scanners' or 'security_hub'). Omit credentials for OAuth providers — use POST /v1/integrations/oauth/start instead.",
     type: 'object',
     additionalProperties: true,
     example: {
@@ -610,7 +615,15 @@ export class ConnectionsController {
     // VALIDATE BEFORE CREATING - For AWS, check IAM role + Security Hub
     // ============================================================
     if (providerSlug === 'aws' && credentials) {
-      const validationResult = await this.validateAwsCredentials(credentials);
+      // Bound to the caller's org, never chosen by it (aws-external-id.ts).
+      credentials.externalId = resolveAwsExternalId({
+        organizationId,
+        supplied: credentials.externalId,
+      });
+      const validationResult = await this.validateAwsCredentials(
+        credentials,
+        organizationId,
+      );
       if (!validationResult.success) {
         throw new HttpException(
           {
@@ -736,6 +749,7 @@ export class ConnectionsController {
    */
   private async validateAwsCredentials(
     credentials: Record<string, string | string[]>,
+    organizationId: string,
   ): Promise<{ success: boolean; message: string; details?: unknown }> {
     // Validate types before using values
     const roleArnValue = credentials.roleArn;
@@ -762,6 +776,15 @@ export class ConnectionsController {
 
     if (regions.length === 0) {
       return { success: false, message: 'No valid AWS regions selected' };
+    }
+
+    try {
+      await assertAwsExternalIdBoundToOrg({ externalId, organizationId });
+    } catch (error) {
+      if (error instanceof AwsExternalIdNotBoundError) {
+        return { success: false, message: error.message };
+      }
+      throw error;
     }
 
     const partitionErrors = validateAwsPartitionConfig({
@@ -938,7 +961,11 @@ export class ConnectionsController {
 
     // AWS-specific validation
     if (providerSlug === 'aws') {
-      return this.testAwsConnection(connection.id, credentials);
+      return this.testAwsConnection({
+        connectionId: connection.id,
+        organizationId: connection.organizationId,
+        credentials,
+      });
     }
 
     // For other providers, use the manifest handler
@@ -978,13 +1005,19 @@ export class ConnectionsController {
   /**
    * Test AWS connection by validating and updating connection status
    */
-  private async testAwsConnection(
-    connectionId: string,
-    credentials: Record<string, unknown>,
-  ): Promise<{ success: boolean; message: string; details?: unknown }> {
+  private async testAwsConnection({
+    connectionId,
+    organizationId,
+    credentials,
+  }: {
+    connectionId: string;
+    organizationId: string;
+    credentials: Record<string, unknown>;
+  }): Promise<{ success: boolean; message: string; details?: unknown }> {
     // Use the shared validation method
     const result = await this.validateAwsCredentials(
       credentials as Record<string, string | string[]>,
+      organizationId,
     );
 
     // Update connection status based on validation result
@@ -1392,10 +1425,22 @@ export class ConnectionsController {
       ...body.credentials,
     } as Record<string, string | string[]>;
 
+    // A sent External ID may only stay what it was or become the org's own id
+    // (aws-external-id.ts); one that isn't sent is left verbatim.
+    if (providerSlug === 'aws' && 'externalId' in body.credentials) {
+      mergedCredentials.externalId = resolveAwsExternalId({
+        organizationId,
+        supplied: body.credentials.externalId,
+        stored: existingCredentials?.externalId,
+      });
+    }
+
     // For AWS, validate credentials BEFORE saving
     if (providerSlug === 'aws') {
-      const validationResult =
-        await this.validateAwsCredentials(mergedCredentials);
+      const validationResult = await this.validateAwsCredentials(
+        mergedCredentials,
+        organizationId,
+      );
       if (!validationResult.success) {
         throw new HttpException(
           {

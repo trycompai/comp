@@ -91,6 +91,24 @@ jobs:
           src/cloud-security/remediation-batch.service.spec.ts
           src/cloud-security/remediation-batch.races.spec.ts
           src/cloud-security/remediation-batch.controller.spec.ts
+          src/cloud-security/cloud-security.service.run-status.spec.ts
+          src/cloud-security/iam-permission-script.spec.ts
+          src/cloud-security/remediation.service.spec.ts
+          src/cloud-security/ai-remediation.service.spec.ts
+          src/cloud-security/azure-command-policy.spec.ts
+          src/cloud-security/azure-command-executor.spec.ts
+          src/cloud-security/azure-remediation.service.spec.ts
+          src/cloud-security/azure-remediation-context.spec.ts
+          src/cloud-security/remediation-plan-approval.spec.ts
+          src/integration-platform/controllers/oauth-return-url.spec.ts
+          src/integration-platform/controllers/oauth.controller.spec.ts
+          src/integration-platform/controllers/connections.controller.spec.ts
+          src/integration-platform/utils/aws-external-id.spec.ts
+          src/integration-platform/services/connection-check-runner.service.spec.ts
+          src/cloud-security/providers/aws-security.service.external-id.spec.ts
+          src/attachments/attachments.service.spec.ts
+          src/lib/fleet.service.spec.ts
+          src/vendors/vendors.service.search.spec.ts
           src/vector-store/lib/core/find-similar.spec.ts
           src/trigger/vector-store/helpers/extract-content-from-file.spec.ts
           src/questionnaire/questionnaire.service.spec.ts
@@ -109,6 +127,9 @@ jobs:
       - name: Apply every migration to an empty database
         working-directory: packages/db
         run: bunx prisma migrate deploy
+      - name: AWS External ID binding regressions
+        working-directory: packages/integration-platform
+        run: bun test src/manifests/aws/checks/__tests__/aws-external-id-binding.test.ts
       - name: Deleting a member keeps its audit evidence
         working-directory: packages/db
         run: bun test src/member-delete-keeps-audit-evidence.test.ts
@@ -137,6 +158,9 @@ jobs:
           src/utils/oauth-query.signature.test.ts
           src/utils/oauth-query.magic-link.test.ts
           src/components/sign-in-oauth-resume.test.tsx
+          src/lib/fleet-label-hosts.test.ts
+          'src/app/api/vendors/[vendorId]/research/route.test.ts'
+          'src/app/(app)/[orgId]/cloud-tests/components/iam-actions.test.ts'
           'src/app/api/policies/[policyId]/chat/refuse-remote-downloads.test.ts'
           src/app/unsubscribe/page.test.tsx
           src/lib/unsubscribe.test.ts
@@ -156,6 +180,7 @@ jobs:
           'src/app/(app)/(home)/[orgId]/policy/[policyId]/page.test.tsx'
           src/app/api/portal/policy-access.test.ts
           src/lib/portal-policy-security.test.ts
+          src/utils/fleet-label-hosts.test.ts
           src/app/api/download-agent/utils.test.ts
           src/app/api/portal/complete-training/route.test.ts
           'src/app/(public)/auth/device-callback/page.test.tsx'

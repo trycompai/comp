@@ -107,7 +107,6 @@ export class OrganizationService {
         metadata: updateData.metadata,
         website: updateData.website,
         onboardingCompleted: updateData.onboardingCompleted,
-        fleetDmLabelId: updateData.fleetDmLabelId,
         isFleetSetupCompleted: updateData.isFleetSetupCompleted,
         primaryColor: updateData.primaryColor,
         advancedModeEnabled: updateData.advancedModeEnabled,
