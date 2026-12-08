@@ -127,6 +127,7 @@ jobs:
           'src/app/(app)/setup/actions/setup-session-actions.test.ts'
           src/lib/api-organization-context.test.ts
           src/proxy.test.ts
+          'src/app/(app)/[orgId]/overview/components/overview-quick-actions.test.tsx'
       - name: Portal policy regressions
         working-directory: apps/portal
         run: >-
