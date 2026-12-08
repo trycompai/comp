@@ -32,6 +32,7 @@ import {
 import { Input } from '@trycompai/ui/input';
 import { Checkbox } from '@trycompai/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@trycompai/ui/tabs';
+import { chunkInvites } from './invite-batches';
 import { MultiRoleCombobox } from './MultiRoleCombobox';
 
 // --- Constants for Roles ---
@@ -339,22 +340,25 @@ export function InviteMembersModal({
           }
 
           if (csvInvites.length > 0) {
-            const { data: csvData, error: csvApiError } = await api.post<{
-              results: Array<{
-                email: string;
-                success: boolean;
-                error?: string;
-                emailSent?: boolean;
-              }>;
-            }>('/v1/people/invite', { invites: csvInvites });
+            const results: Array<{
+              email: string;
+              success: boolean;
+              error?: string;
+              emailSent?: boolean;
+            }> = [];
+            for (const batch of chunkInvites(csvInvites)) {
+              const { data: csvData, error: csvApiError } = await api.post<{
+                results: typeof results;
+              }>('/v1/people/invite', { invites: batch });
 
-            if (csvApiError || !csvData?.results) {
-              toast.error('Failed to process CSV invitations.');
-              setIsLoading(false);
-              return;
+              if (csvApiError || !csvData?.results) {
+                toast.error('Failed to process CSV invitations.');
+                setIsLoading(false);
+                return;
+              }
+              results.push(...csvData.results);
             }
 
-            const results = csvData.results;
             const successCount = results.filter((r) => r.success).length;
             const failedInvites = results.filter((r) => !r.success);
             const emailFailedEmails = results

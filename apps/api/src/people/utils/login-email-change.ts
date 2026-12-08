@@ -1,5 +1,6 @@
 import { ConflictException, Logger } from '@nestjs/common';
 import { db } from '@db';
+import { emailEqualsInsensitive } from '../../utils/email-match';
 import { triggerEmail } from '../../email/trigger-email';
 import { LoginEmailChangedEmail } from '../../email/templates/login-email-changed';
 
@@ -37,7 +38,7 @@ export async function validateLoginEmailChange(params: {
 
   const emailTaken = await db.user.findFirst({
     where: {
-      email: { equals: newEmail, mode: 'insensitive' },
+      email: emailEqualsInsensitive(newEmail),
       id: { not: userId },
     },
     select: { id: true },

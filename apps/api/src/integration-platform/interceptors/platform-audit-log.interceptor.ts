@@ -86,17 +86,9 @@ export class PlatformAuditLogInterceptor implements NestInterceptor {
     }
 
     try {
-      const userOrg = await db.organization.findFirst({
-        where: { members: { some: { userId } } },
-        orderBy: { createdAt: 'desc' },
-        select: { id: true },
-      });
-
-      await db.auditLog.create({
+      await db.platformAuditLog.create({
         data: {
           userId,
-          memberId: null,
-          organizationId: userOrg?.id ?? 'platform',
           entityType: 'integration',
           entityId: providerSlug,
           description: `[Platform Admin] ${action}${failed ? ' (failed)' : ''}`,

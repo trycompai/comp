@@ -32,7 +32,13 @@ function createMockDb(overrides?: {
       ),
     },
     member: {
-      findMany: jest.fn().mockResolvedValue(overrides?.members ?? []),
+      findMany: jest.fn().mockResolvedValue(
+        (overrides?.members ?? []).map((member) => ({
+          deactivated: false,
+          isActive: true,
+          ...member,
+        })),
+      ),
     },
     roleNotificationSetting: {
       findMany: jest.fn().mockResolvedValue(overrides?.roleSettings ?? []),

@@ -152,7 +152,7 @@ describe('sendBundledFailureEmails', () => {
 
     expect(mockDb.member.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { organizationId: 'org1', deactivated: false },
+        where: { organizationId: 'org1', deactivated: false, isActive: true },
       }),
     );
   });

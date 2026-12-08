@@ -56,6 +56,7 @@ export const policyAcknowledgmentDigest = schedules.task({
         members: {
           some: {
             deactivated: false,
+            isActive: true,
             user: {
               sessions: {
                 some: { updatedAt: { gte: inactivityCutoff } },
@@ -83,7 +84,7 @@ export const policyAcknowledgmentDigest = schedules.task({
           },
         },
         members: {
-          where: { deactivated: false },
+          where: { deactivated: false, isActive: true },
           select: {
             id: true,
             role: true,

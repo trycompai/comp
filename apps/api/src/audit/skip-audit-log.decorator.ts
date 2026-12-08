@@ -18,3 +18,12 @@ export const AUDIT_READ_KEY = 'auditRead';
  * (e.g., PDF downloads, data exports).
  */
 export const AuditRead = () => SetMetadata(AUDIT_READ_KEY, true);
+
+export const AUDIT_BODY_KEYS_KEY = 'auditBodyKeys';
+
+/**
+ * Lists the body keys of a route whose body is an inline type, so the audit
+ * log knows which keys the handler accepts. Routes with a DTO class need it not.
+ */
+export const AuditBodyKeys = (...keys: string[]) =>
+  SetMetadata(AUDIT_BODY_KEYS_KEY, keys);

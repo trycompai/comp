@@ -38,7 +38,7 @@ import { streamText, convertToModelMessages, type UIMessage } from 'ai';
 import { db } from '@db';
 import { auth as triggerAuth, tasks } from '@trigger.dev/sdk';
 import type { updatePolicy } from '../trigger/policies/update-policy';
-import { AuditRead } from '../audit/skip-audit-log.decorator';
+import { AuditBodyKeys, AuditRead } from '../audit/skip-audit-log.decorator';
 import { AuthContext, OrganizationId } from '../auth/auth-context.decorator';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
@@ -975,11 +975,27 @@ export class PoliciesController {
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
   ) {
+    const controlIds = body?.controlIds;
+    if (
+      !Array.isArray(controlIds) ||
+      !controlIds.every((cid) => typeof cid === 'string' && cid.length > 0)
+    ) {
+      throw new BadRequestException('controlIds must be an array of control ids');
+    }
+    const uniqueIds = [...new Set(controlIds)];
+    const ownedControls = await db.control.findMany({
+      where: { id: { in: uniqueIds }, organizationId },
+      select: { id: true },
+    });
+    if (ownedControls.length !== uniqueIds.length) {
+      throw new BadRequestException('One or more controls were not found');
+    }
+
     await db.policy.update({
       where: { id, organizationId },
       data: {
         controls: {
-          connect: body.controlIds.map((cid) => ({ id: cid })),
+          connect: controlIds.map((cid) => ({ id: cid })),
         },
       },
     });
@@ -1434,6 +1450,7 @@ export class PoliciesController {
   })
   @ApiParam(POLICY_PARAMS.policyId)
   @ApiExtension('x-speakeasy-mcp', { name: 'accept-policy-changes' })
+  @AuditBodyKeys('approverId', 'comment')
   async acceptPolicyChanges(
     @Param('id') id: string,
     @Body() body: { approverId: string; comment?: string },
@@ -1463,6 +1480,7 @@ export class PoliciesController {
   @RequirePermission('policy', 'update')
   @ApiOperation({ summary: 'Deny pending policy changes' })
   @ApiParam(POLICY_PARAMS.policyId)
+  @AuditBodyKeys('approverId', 'comment')
   async denyPolicyChanges(
     @Param('id') id: string,
     @Body() body: { approverId: string; comment?: string },

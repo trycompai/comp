@@ -793,6 +793,65 @@ describe('PeopleInviteService', () => {
     });
 
     // Re-inviting the same address leaves only the newest link redeemable.
+    it.each([
+      ['employee', 'a%b@x.com', 'a\\%b@x.com'],
+      ['employee', '_@x.com', '\\_@x.com'],
+      ['admin', 'a_b@x.com', 'a\\_b@x.com'],
+    ])(
+      'looks up an existing %s user for %s with LIKE wildcards escaped',
+      async (role, email, escaped) => {
+        (mockDb.user.findFirst as jest.Mock).mockResolvedValue(null);
+        (mockDb.organization.findUnique as jest.Mock).mockResolvedValue({
+          name: 'Test Org',
+        });
+        (mockDb.user.create as jest.Mock).mockResolvedValue({
+          id: 'user_new',
+          email,
+        });
+        (mockDb.member.findFirst as jest.Mock).mockResolvedValue(null);
+        (mockDb.member.create as jest.Mock).mockResolvedValue({ id: 'mem' });
+        (mockDb.invitation.create as jest.Mock).mockResolvedValue({
+          id: 'inv_new',
+        });
+
+        await service.inviteMembers({
+          ...baseParams,
+          invites: [{ email, roles: [role] }],
+        });
+
+        const userLookups = (mockDb.user.findFirst as jest.Mock).mock.calls
+          .map(([args]) => args?.where?.email)
+          .filter(Boolean);
+        expect(userLookups.length).toBeGreaterThan(0);
+        for (const filter of userLookups) {
+          expect(filter).toEqual({ equals: escaped, mode: 'insensitive' });
+        }
+      },
+    );
+
+    it('keeps exact-address lookups unchanged for a plain address', async () => {
+      (mockDb.user.findFirst as jest.Mock).mockResolvedValue(null);
+      (mockDb.organization.findUnique as jest.Mock).mockResolvedValue({
+        name: 'Test Org',
+      });
+      (mockDb.invitation.create as jest.Mock).mockResolvedValue({
+        id: 'inv_new',
+      });
+
+      await service.inviteMembers({
+        ...baseParams,
+        invites: [{ email: 'admin@example.com', roles: ['admin'] }],
+      });
+
+      expect(mockDb.user.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            email: { equals: 'admin@example.com', mode: 'insensitive' },
+          }),
+        }),
+      );
+    });
+
     it('supersedes earlier pending invitations for the same address after creating the new one', async () => {
       (mockDb.user.findFirst as jest.Mock).mockResolvedValue(null);
       (mockDb.organization.findUnique as jest.Mock).mockResolvedValue({

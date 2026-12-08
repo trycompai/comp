@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { db } from '@db';
+import { emailEqualsInsensitive } from '../../utils/email-match';
 import { BUILT_IN_ROLE_PERMISSIONS } from '@trycompai/auth';
 import {
   resolveCallerMemberActions,
@@ -138,7 +139,7 @@ export async function authorizeSelfInvite({
   if (isApiKey || !callerUserId) return;
 
   const invitedUser = await db.user.findFirst({
-    where: { email: { equals: email, mode: 'insensitive' } },
+    where: { email: emailEqualsInsensitive(email) },
     select: { id: true },
   });
   if (invitedUser?.id !== callerUserId) return;

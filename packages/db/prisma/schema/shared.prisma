@@ -47,6 +47,23 @@ model AuditLog {
   @@index([entityType])
 }
 
+// Platform-admin actions (organization purge, platform credential changes).
+// No organization relation: no customer org can read these rows, and purging
+// an organization does not cascade-delete its purge trail. userId has no
+// foreign key so the trail outlives the admin account.
+model PlatformAuditLog {
+  id          String              @id @default(dbgenerated("generate_prefixed_cuid('paud'::text)"))
+  timestamp   DateTime            @default(now())
+  userId      String
+  data        Json
+  description String?
+  entityId    String?
+  entityType  AuditLogEntityType?
+
+  @@index([userId])
+  @@index([timestamp])
+}
+
 enum AuditLogEntityType {
   organization
   framework

@@ -13,7 +13,6 @@ import { AuthenticatedRequest } from '../auth/types';
 import { ActingUserResolver } from '../auth/acting-user.service';
 import { AUDIT_READ_KEY, SKIP_AUDIT_LOG_KEY } from './skip-audit-log.decorator';
 import {
-  MEMBER_REF_FIELDS,
   MUTATION_METHODS,
   REDACT_BODY_RESOURCES,
   RESOURCE_TO_ENTITY_TYPE,
@@ -30,12 +29,10 @@ import {
   extractFindingDescription,
   extractPolicyActionDescription,
   extractVersionDescription,
+  stripQuery,
 } from './audit-log.utils';
-import {
-  buildRelationMappingChanges,
-  fetchCurrentValues,
-  resolveMemberNames,
-} from './audit-log.resolvers';
+import { filterAuditBody, getAcceptedBodyKeys } from './audit-log.body-keys';
+import { runAuditPreflight } from './audit-log.preflight';
 
 @Injectable()
 export class AuditLogInterceptor implements NestInterceptor {
@@ -111,21 +108,28 @@ export class AuditLogInterceptor implements NestInterceptor {
       return next.handle();
     }
 
-    const requestBody = (request as any).body as
-      | Record<string, unknown>
-      | undefined;
-    const entityId = (request as any).params?.id as string | undefined;
+    const routePath = stripQuery(request.url);
+    const requestBody = filterAuditBody({
+      body: (request as unknown as { body?: Record<string, unknown> }).body,
+      acceptedKeys: getAcceptedBodyKeys({
+        controllerClass: context.getClass(),
+        handlerName: context.getHandler()?.name,
+      }),
+    });
+    const params = (request as { params?: Record<string, string> }).params;
+    const entityId = params?.id;
     const isUpdate =
       (method === 'PATCH' || method === 'PUT') && requestBody && entityId;
 
-    const safePreFlightPromise = this.preflight(
-      request.url,
+    const safePreFlightPromise = runAuditPreflight({
+      routePath,
       method,
       resource,
       requestBody,
-      entityId,
-      isUpdate ? Object.keys(requestBody) : null,
-    ).catch((err) => {
+      params,
+      organizationId,
+      updateFieldNames: isUpdate ? Object.keys(requestBody) : null,
+    }).catch((err) => {
       this.logger.error(
         'Audit preflight failed, proceeding without pre-flight data',
         err,
@@ -181,30 +185,30 @@ export class AuditLogInterceptor implements NestInterceptor {
               if (!actor.userId) return;
 
               const commentCtx = extractCommentContext(
-                request.url,
+                routePath,
                 method,
                 requestBody,
               );
 
               let changes: ChangesRecord | null;
               const versionDesc = extractVersionDescription(
-                request.url,
+                routePath,
                 method,
                 responseBody,
                 requestBody,
               );
-              const actionDesc = extractActionDescription(request.url, method);
+              const actionDesc = extractActionDescription(routePath, method);
               const downloadDesc = extractDownloadDescription(
-                request.url,
+                routePath,
                 method,
               );
               const policyActionDesc = extractPolicyActionDescription(
-                request.url,
+                routePath,
                 method,
                 requestBody,
               );
               const findingDesc = extractFindingDescription(
-                request.url,
+                routePath,
                 method,
                 resource,
                 (request as { userRoles?: string[] }).userRoles,
@@ -218,10 +222,10 @@ export class AuditLogInterceptor implements NestInterceptor {
 
               const isAutomationUpdate =
                 policyActionDesc &&
-                /automations/.test(request.url) &&
+                /automations/.test(routePath) &&
                 method === 'PATCH';
               const isAttachmentAction =
-                policyActionDesc && /attachments/.test(request.url);
+                policyActionDesc && /attachments/.test(routePath);
 
               if (
                 commentCtx ||
@@ -311,40 +315,6 @@ export class AuditLogInterceptor implements NestInterceptor {
       context.getHandler(),
       context.getClass(),
     ]);
-  }
-
-  private async preflight(
-    url: string,
-    method: string,
-    resource: string,
-    requestBody: Record<string, unknown> | undefined,
-    entityId: string | undefined,
-    updateFieldNames: string[] | null,
-  ) {
-    const previousValues =
-      updateFieldNames && entityId
-        ? await fetchCurrentValues(resource, entityId, updateFieldNames)
-        : null;
-
-    const memberIds = new Set<string>();
-    if (requestBody) {
-      for (const field of Object.keys(MEMBER_REF_FIELDS)) {
-        const newVal = requestBody[field];
-        if (typeof newVal === 'string' && newVal) memberIds.add(newVal);
-        const prevVal = previousValues?.[field];
-        if (typeof prevVal === 'string' && prevVal) memberIds.add(prevVal);
-      }
-    }
-    const memberNames = await resolveMemberNames([...memberIds]);
-
-    const relationMappingResult = await buildRelationMappingChanges(
-      url,
-      method,
-      requestBody,
-      entityId,
-    );
-
-    return { previousValues, memberNames, relationMappingResult };
   }
 
   private async persist(

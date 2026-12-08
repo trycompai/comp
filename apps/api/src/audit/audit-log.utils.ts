@@ -23,12 +23,20 @@ export type RelationMappingResult = {
   description: string;
 };
 
+/**
+ * The request path without query string or fragment. Audit labels must only
+ * depend on the route that ran, never on caller-appended URL text.
+ */
+export function stripQuery(url: string): string {
+  return url.split(/[?#]/)[0];
+}
+
 export function extractCommentContext(
-  path: string,
+  url: string,
   method: string,
   requestBody: Record<string, unknown> | undefined,
 ): AuditContextOverride | null {
-  if (!path.includes('/comments')) return null;
+  if (!/^\/v1\/comments(\/[^/]+)?\/?$/.test(stripQuery(url))) return null;
 
   if (method === 'POST' && requestBody) {
     const bodyEntityType = requestBody.entityType as string | undefined;
@@ -67,7 +75,7 @@ export function extractActionDescription(
 ): string | null {
   if (method !== 'POST') return null;
 
-  const pathWithoutQuery = path.split('?')[0];
+  const pathWithoutQuery = stripQuery(path);
 
   if (/\/vendors\/[^/]+\/trigger-assessment\/?$/.test(pathWithoutQuery))
     return 'Triggered vendor risk assessment';
@@ -85,7 +93,7 @@ export function extractDownloadDescription(
 ): string | null {
   if (method !== 'GET') return null;
 
-  const pathWithoutQuery = path.split('?')[0];
+  const pathWithoutQuery = stripQuery(path);
 
   if (/\/pdf\/signed-url\/?$/.test(pathWithoutQuery))
     return 'Downloaded policy PDF';
@@ -106,11 +114,12 @@ export function extractDownloadDescription(
  * that includes the version number from the response body.
  */
 export function extractVersionDescription(
-  path: string,
+  url: string,
   method: string,
   responseBody: unknown,
   requestBody?: Record<string, unknown>,
 ): string | null {
+  const path = stripQuery(url);
   // Only match policy version paths, not automation version paths
   const isPolicyVersionPath = /\/policies\/[^/]+\/versions(?:\/|$)/.test(path);
   const isApprovalPath = /\/(accept|deny)-changes\/?$/.test(path);
@@ -190,10 +199,11 @@ function extractDeletedVersionNumber(responseBody: unknown): number | null {
  * a human-readable description. Returns null for non-matching endpoints.
  */
 export function extractPolicyActionDescription(
-  path: string,
+  url: string,
   method: string,
   requestBody: Record<string, unknown> | undefined,
 ): string | null {
+  const path = stripQuery(url);
   // POST /v1/policies/:id/regenerate or /v1/tasks/:id/regenerate
   if (/\/regenerate\/?$/.test(path) && method === 'POST') {
     return path.includes('/tasks/')
@@ -256,7 +266,7 @@ export function extractPolicyActionDescription(
     if (method === 'DELETE') return 'Deleted browser automation';
   }
 
-  const pathWithoutQuery = path.split('?')[0];
+  const pathWithoutQuery = path;
 
   // POST /v1/policies/:id/pdf (upload)
   if (/\/pdf\/?$/.test(pathWithoutQuery) && method === 'POST') {

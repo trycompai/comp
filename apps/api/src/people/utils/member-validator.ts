@@ -1,5 +1,6 @@
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { db } from '@db';
+import { emailEqualsInsensitive } from '../../utils/email-match';
 
 /** Why a directory sync did not add someone who belongs to another organization. */
 export const OTHER_ORGANIZATION_SKIP_REASON =
@@ -152,8 +153,8 @@ export class MemberValidator {
 
   /**
    * As belongsToOtherOrganization, for an invitee known only by email. An
-   * insensitive `equals` is an unescaped ILIKE on Postgres (`_` and `%` are
-   * wildcards), so it only collects candidates; the exact comparison decides.
+   * insensitive `equals` is an ILIKE on Postgres; the escaped filter only
+   * collects candidates, and the exact comparison decides.
    */
   static async emailBelongsToOtherOrganization(
     email: string,
@@ -161,7 +162,7 @@ export class MemberValidator {
   ): Promise<boolean> {
     const target = email.toLowerCase();
     const candidates = await db.user.findMany({
-      where: { email: { equals: email, mode: 'insensitive' } },
+      where: { email: emailEqualsInsensitive(email) },
       select: { id: true, email: true },
     });
     for (const user of candidates) {
