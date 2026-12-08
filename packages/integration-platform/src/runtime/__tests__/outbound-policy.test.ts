@@ -14,6 +14,7 @@ usePublicDns({
 });
 
 const originalFetch = globalThis.fetch;
+const VENDOR_ORIGIN = 'https://api.vendor.com';
 afterEach(() => {
   globalThis.fetch = originalFetch;
 });
@@ -113,7 +114,7 @@ describe('public destination policy', () => {
 describe('redirects', () => {
   it('refuses a public endpoint that redirects to a private address', async () => {
     const calls = recordFetch((url) =>
-      url.startsWith('https://api.vendor.com') ? redirect('http://169.254.169.254/latest') : json({}),
+      new URL(url).origin === VENDOR_ORIGIN ? redirect('http://169.254.169.254/latest') : json({}),
     );
     const ctx = makeCtx('https://api.vendor.com');
     await expect(ctx.fetch('/v1/thing')).rejects.toThrow();
@@ -122,7 +123,7 @@ describe('redirects', () => {
 
   it('refuses a cross-origin redirect from a helper and sends nothing there', async () => {
     const calls = recordFetch((url) =>
-      url.startsWith('https://api.vendor.com') ? redirect('https://attacker.com/x') : json({}),
+      new URL(url).origin === VENDOR_ORIGIN ? redirect('https://attacker.com/x') : json({}),
     );
     const ctx = makeCtx('https://api.vendor.com');
     await expect(ctx.fetch('/v1/thing')).rejects.toThrow(/another origin/);
@@ -141,7 +142,7 @@ describe('redirects', () => {
 
   it('strips credentials when a code-step fetch is redirected cross-origin', async () => {
     const calls = recordFetch((url) =>
-      url.startsWith('https://api.vendor.com') ? redirect('https://cdn.other.com/file') : json({}),
+      new URL(url).origin === VENDOR_ORIGIN ? redirect('https://cdn.other.com/file') : json({}),
     );
     await fetchPublic({
       input: 'https://api.vendor.com/download',
