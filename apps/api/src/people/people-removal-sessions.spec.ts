@@ -23,6 +23,7 @@ jest.mock('../frameworks/frameworks-timeline.helper', () => ({
 jest.mock('./utils/member-validator');
 jest.mock('./utils/member-queries');
 jest.mock('./utils/login-email-change');
+jest.mock('./utils/cancel-removed-member-invitations');
 jest.mock('./utils/member-deactivation', () => ({
   collectAssignedItems: jest.fn().mockResolvedValue([]),
   clearAssignments: jest.fn().mockResolvedValue(undefined),
