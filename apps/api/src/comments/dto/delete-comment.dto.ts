@@ -4,9 +4,10 @@ import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 export class DeleteCommentDto {
   @ApiProperty({
     description:
-      'User ID of the comment author (required for API key auth, ignored for JWT auth)',
+      'Deprecated and ignored: the acting user is resolved from the credential.',
     example: 'usr_abc123def456',
     required: false,
+    deprecated: true,
   })
   @IsOptional()
   @IsString()
