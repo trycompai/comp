@@ -3,16 +3,17 @@
 import { usePathname } from 'next/navigation';
 import { env } from '@/env.mjs';
 import { Inbox } from '@novu/nextjs';
-import { useSession } from '@/utils/auth-client';
 import { Notification, Settings } from '@trycompai/design-system/icons';
 import { useState, useRef, useEffect } from 'react';
+import { useNovuSubscriber } from './use-novu-subscriber';
 
 export function NotificationBell() {
   const applicationIdentifier = env.NEXT_PUBLIC_NOVU_APPLICATION_IDENTIFIER;
-  const { data: session } = useSession();
-  const sessionData = session?.session;
   const pathname = usePathname();
   const orgId = pathname?.split('/')[1] || null;
+  const { data: subscriber } = useNovuSubscriber(
+    applicationIdentifier ? orgId : null,
+  );
   const [visible, setVisible] = useState(false);
   const inboxRef = useRef<HTMLDivElement>(null);
   
@@ -34,7 +35,7 @@ export function NotificationBell() {
   }, [visible]);
   
   // Don't render if we don't have the required config
-  if (!applicationIdentifier || !sessionData?.userId || !orgId) {
+  if (!applicationIdentifier || !subscriber?.subscriberHash) {
     return null;
   }
 
@@ -69,7 +70,8 @@ export function NotificationBell() {
     <div ref={inboxRef} suppressHydrationWarning>
       <Inbox
         applicationIdentifier={applicationIdentifier}
-        subscriber={`${sessionData.userId}-${orgId}`}
+        subscriber={subscriber.subscriberId}
+        subscriberHash={subscriber.subscriberHash}
         appearance={appearance}
         open={visible}
         renderBell={({ total }) => (
