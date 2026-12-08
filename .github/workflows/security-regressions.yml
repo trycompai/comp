@@ -82,6 +82,16 @@ jobs:
           src/vector-store/lib/core/find-similar.spec.ts
           src/trigger/vector-store/helpers/extract-content-from-file.spec.ts
           src/questionnaire/questionnaire.service.spec.ts
+          src/comments
+          src/tasks/task-approver.spec.ts
+          src/attachments/attachment-scope.spec.ts
+          src/policies/policies-member-scope.spec.ts
+          src/questionnaire/utils/export-generator-csv.spec.ts
+          src/assistant-chat/refuse-remote-downloads.spec.ts
+          src/vector-store/lib/core/delete-embeddings.spec.ts
+          src/vector-store/lib/core/find-similar-live-sources.spec.ts
+          src/auth/hybrid-auth-request-org.spec.ts
+          src/email
           src/questionnaire/questionnaire.controller.spec.ts --runInBand
       - name: Apply every migration to an empty database
         working-directory: packages/db
@@ -111,6 +121,12 @@ jobs:
           src/utils/oauth-query.signature.test.ts
           src/utils/oauth-query.magic-link.test.ts
           src/components/sign-in-oauth-resume.test.tsx
+          'src/app/api/policies/[policyId]/chat/refuse-remote-downloads.test.ts'
+          src/app/unsubscribe/page.test.tsx
+          src/lib/unsubscribe.test.ts
+          'src/app/(app)/setup/actions/setup-session-actions.test.ts'
+          src/lib/api-organization-context.test.ts
+          src/proxy.test.ts
       - name: Portal policy regressions
         working-directory: apps/portal
         run: >-
