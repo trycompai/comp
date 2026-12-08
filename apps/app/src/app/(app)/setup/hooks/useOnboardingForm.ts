@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { createOrganizationMinimal } from '../actions/create-organization-minimal';
 import type { OnboardingFormFields } from '../components/OnboardingStepInput';
 import { companyDetailsSchema, steps } from '../lib/constants';
-import { updateSetupSession } from '../lib/setup-session';
+import { updateSetupSessionAction } from '../actions/setup-session-actions';
 import type { CompanyDetails } from '../lib/types';
 
 interface UseOnboardingFormProps {
@@ -85,9 +85,11 @@ export function useOnboardingForm({
   useEffect(() => {
     if (setupId && mounted) {
       const currentStepKey = prePaymentSteps[stepIndex]?.key;
-      updateSetupSession(setupId, {
+      updateSetupSessionAction(setupId, {
         currentStep: currentStepKey,
         formData: savedAnswers as Record<string, any>,
+      }).catch((error: unknown) => {
+        console.error('Failed to save setup progress:', error);
       });
     }
   }, [setupId, stepIndex, savedAnswers, mounted]);

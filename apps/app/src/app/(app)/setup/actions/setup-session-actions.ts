@@ -27,7 +27,9 @@ export async function updateSetupSessionAction(
     throw new Error('Invalid setup session');
   }
 
-  return updateSession(setupId, updates);
+  const { userId: _userId, organizationId: _orgId, expiresAt: _expiresAt, id: _id, createdAt: _createdAt, ...safeUpdates } =
+    updates;
+  return updateSession(setupId, safeUpdates);
 }
 
 export async function deleteSetupSessionAction(setupId: string): Promise<void> {
