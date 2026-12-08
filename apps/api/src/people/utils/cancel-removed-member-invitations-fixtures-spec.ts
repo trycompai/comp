@@ -9,6 +9,7 @@ export interface InvitationRow {
   email: string;
   inviterId: string | null;
   status: string;
+  createdAt: Date;
 }
 
 type Condition = Record<string, unknown>;
@@ -50,11 +51,14 @@ const matchesField = ({
   if (condition === null || typeof condition !== 'object') {
     return value === condition;
   }
-  const { equals, mode, in: oneOf, not, ...rest } = condition as Condition;
+  const { equals, mode, in: oneOf, not, lt, ...rest } = condition as Condition;
   if (Object.keys(rest).length > 0) {
     throw new Error(`Fake db cannot evaluate ${JSON.stringify(condition)}`);
   }
   if (Array.isArray(oneOf)) return oneOf.includes(value);
+  if (lt instanceof Date) {
+    return value instanceof Date && value.getTime() < lt.getTime();
+  }
   if (typeof not === 'string') return value !== not;
   if (typeof equals !== 'string') {
     throw new Error(`Fake db cannot evaluate ${JSON.stringify(condition)}`);
@@ -118,5 +122,6 @@ export const invitationRow = (
   organizationId: 'org_1',
   inviterId: 'usr_admin',
   status: 'pending',
+  createdAt: new Date('2026-01-01T00:00:00Z'),
   ...fields,
 });

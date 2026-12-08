@@ -196,12 +196,16 @@ describe('cancel-removed-member-invitations', () => {
 
   describe('supersedePendingInvitations', () => {
     it('cancels older pending invitations to the same address and keeps the new one', async () => {
-      rows.push(row({ id: 'inv_new', email: 'alice@example.com' }));
+      const keepCreatedAt = new Date('2026-02-01T00:00:00Z');
+      rows.push(
+        row({ id: 'inv_new', email: 'alice@example.com', createdAt: keepCreatedAt }),
+      );
 
       const count = await supersedePendingInvitations({
         organizationId: 'org_1',
         email: 'alice@example.com',
         keepInvitationId: 'inv_new',
+        keepCreatedAt,
       });
 
       expect(count).toBe(1);
@@ -217,10 +221,36 @@ describe('cancel-removed-member-invitations', () => {
         organizationId: 'org_1',
         email: 'j_smith@acme.com',
         keepInvitationId: 'inv_new',
+        keepCreatedAt: new Date('2026-02-01T00:00:00Z'),
       });
 
       expect(count).toBe(0);
       expect(statusOf('inv_lookalike_dot')).toBe('pending');
+    });
+
+    it('lets two concurrent invitations to one address never cancel the newer one', async () => {
+      const firstAt = new Date('2026-02-01T00:00:00Z');
+      const secondAt = new Date('2026-02-01T00:00:01Z');
+      rows.push(
+        row({ id: 'inv_first', email: 'dana@example.com', createdAt: firstAt }),
+        row({ id: 'inv_second', email: 'dana@example.com', createdAt: secondAt }),
+      );
+
+      await supersedePendingInvitations({
+        organizationId: 'org_1',
+        email: 'dana@example.com',
+        keepInvitationId: 'inv_second',
+        keepCreatedAt: secondAt,
+      });
+      await supersedePendingInvitations({
+        organizationId: 'org_1',
+        email: 'dana@example.com',
+        keepInvitationId: 'inv_first',
+        keepCreatedAt: firstAt,
+      });
+
+      expect(statusOf('inv_first')).toBe('canceled');
+      expect(statusOf('inv_second')).toBe('pending');
     });
   });
 });

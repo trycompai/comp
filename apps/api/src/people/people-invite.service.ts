@@ -389,6 +389,7 @@ export class PeopleInviteService {
       organizationId,
       email,
       keepInvitationId: invitation.id,
+      keepCreatedAt: invitation.createdAt,
     });
 
     await this.sendInviteEmails({

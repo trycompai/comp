@@ -105,17 +105,21 @@ export async function deactivateAndCancelInvitations({
 }
 
 /**
- * Cancel the older pending invitations for the same address in the same
- * organization once a new one exists, so only the newest link works.
+ * Cancel the pending invitations for the same address in the same
+ * organization that were created before the kept one, so only the newest link
+ * works. Two concurrent invites then never cancel each other: the older one
+ * may be canceled, the newest never is.
  */
 export async function supersedePendingInvitations({
   organizationId,
   email,
   keepInvitationId,
+  keepCreatedAt,
 }: {
   organizationId: string;
   email: string;
   keepInvitationId: string;
+  keepCreatedAt: Date;
 }): Promise<number> {
   if (!email) return 0;
   const candidates = await db.invitation.findMany({
@@ -124,6 +128,7 @@ export async function supersedePendingInvitations({
       status: 'pending',
       email: { equals: email, mode: 'insensitive' },
       id: { not: keepInvitationId },
+      createdAt: { lt: keepCreatedAt },
     },
     select: { id: true, email: true },
   });
@@ -134,7 +139,12 @@ export async function supersedePendingInvitations({
   if (ids.length === 0) return 0;
 
   const { count } = await db.invitation.updateMany({
-    where: { id: { in: ids }, organizationId, status: 'pending' },
+    where: {
+      id: { in: ids },
+      organizationId,
+      status: 'pending',
+      createdAt: { lt: keepCreatedAt },
+    },
     data: { status: 'canceled' },
   });
   return count;

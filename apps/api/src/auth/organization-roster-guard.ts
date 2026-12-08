@@ -26,6 +26,11 @@ const ROSTER_PATHS: ReadonlySet<string> = new Set([
 const ACTIVE_MEMBER_ROLE_PATH = '/organization/get-active-member-role';
 const FULL_ORGANIZATION_PATH = '/organization/get-full-organization';
 
+const SLUG_PATHS: ReadonlySet<string> = new Set([
+  '/organization/list-members',
+  ACTIVE_MEMBER_ROLE_PATH,
+]);
+
 function readString({
   source,
   key,
@@ -38,28 +43,32 @@ function readString({
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
-async function collectTargetOrganizationIds({
+/**
+ * The one organization better-auth answers for: the `organizationSlug` query
+ * (on the routes that accept one), else the `organizationId` query, else the
+ * session's active organization. An unknown slug can never match a membership.
+ */
+async function resolveTargetOrganizationId({
   ctx,
   activeOrganizationId,
 }: {
   ctx: AuthEndpointContext;
   activeOrganizationId: string | null;
-}): Promise<string[]> {
-  const ids = new Set<string>();
-  for (const source of [ctx.query, ctx.body]) {
-    const id = readString({ source, key: 'organizationId' });
-    if (id) ids.add(id);
-    const slug = readString({ source, key: 'organizationSlug' });
-    if (!slug) continue;
+}): Promise<string | null> {
+  const slug = SLUG_PATHS.has(ctx.path)
+    ? readString({ source: ctx.query, key: 'organizationSlug' })
+    : null;
+  if (slug) {
     const organization = await db.organization.findFirst({
       where: { slug },
       select: { id: true },
     });
-    // An unknown slug still has to be checked, so it can never match a membership.
-    ids.add(organization?.id ?? `slug:${slug}`);
+    return organization?.id ?? `slug:${slug}`;
   }
-  if (activeOrganizationId) ids.add(activeOrganizationId);
-  return [...ids];
+  return (
+    readString({ source: ctx.query, key: 'organizationId' }) ??
+    activeOrganizationId
+  );
 }
 
 /** Whether the user's active membership grants `member:read` in every org. */
@@ -115,7 +124,7 @@ export async function assertMemberReadForRosterRoute(
     if (!requested || requested === userId) return;
   }
 
-  const organizationIds = await collectTargetOrganizationIds({
+  const organizationId = await resolveTargetOrganizationId({
     ctx,
     activeOrganizationId: readString({
       source: sessionResult.session,
@@ -123,12 +132,16 @@ export async function assertMemberReadForRosterRoute(
     }),
   });
   // better-auth refuses the request itself when it has no organization.
-  if (organizationIds.length === 0) return;
+  if (!organizationId) return;
 
-  if (await canReadMembersInAll({ userId, organizationIds })) return;
+  if (
+    await canReadMembersInAll({ userId, organizationIds: [organizationId] })
+  ) {
+    return;
+  }
 
   logger.warn(
-    `Refused user ${userId} on ${path}: no member:read in ${organizationIds.join(', ')}`,
+    `Refused user ${userId} on ${path}: no member:read in ${organizationId}`,
   );
   throw new APIError('FORBIDDEN', { message: 'Forbidden' });
 }

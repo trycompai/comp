@@ -189,16 +189,53 @@ describe('completeInvitation', () => {
     expect(mocks.memberCreate).not.toHaveBeenCalled();
   });
 
-  it('refuses a custom role that grants more than the inviter holds', async () => {
+  it('lets a partial member-access inviter grant any existing custom role, like the People API', async () => {
     invitation('auditor-plus');
     storeMembers([inviter({ role: 'auditor' })]);
     mocks.organizationRoleFindMany.mockResolvedValue([
       { name: 'auditor-plus', permissions: { member: ['delete'] } },
     ]);
 
-    await expect(callWith()).rejects.toThrow();
+    await expect(callWith()).resolves.toMatchObject({ success: true });
+    expect(mocks.memberCreate).toHaveBeenCalled();
+  });
 
+  it('refuses a custom role that no longer exists', async () => {
+    invitation('auditor-plus');
+    storeMembers([inviter({ role: 'auditor' })]);
+
+    await expect(callWith()).rejects.toThrow();
     expect(mocks.memberCreate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a privileged built-in role from a partial member-access inviter', async () => {
+    invitation('admin');
+    storeMembers([inviter({ role: 'auditor' })]);
+
+    await expect(callWith()).rejects.toThrow();
+    expect(mocks.memberCreate).not.toHaveBeenCalled();
+  });
+
+  it('lets a partial member-access inviter grant employee and contractor', async () => {
+    invitation('employee,contractor');
+    storeMembers([inviter({ role: 'auditor' })]);
+
+    await expect(callWith()).resolves.toMatchObject({ success: true });
+  });
+
+  it('refuses an inviter without member:create', async () => {
+    storeMembers([inviter({ role: 'employee' })]);
+
+    await expect(callWith()).rejects.toThrow();
+    expect(mocks.memberCreate).not.toHaveBeenCalled();
+  });
+
+  it.each(['admin', 'owner'])('lets a full member-access inviter grant %s, like the People API', async (role) => {
+    invitation(role);
+    storeMembers([inviter({ role: 'admin' })]);
+
+    await expect(callWith()).resolves.toMatchObject({ success: true });
+    expect(mocks.memberCreate).toHaveBeenCalled();
   });
 
   it('lets an owner invite an admin', async () => {

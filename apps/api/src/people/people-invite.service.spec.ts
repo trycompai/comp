@@ -18,6 +18,7 @@ jest.mock('@db', () => ({
     },
     user: {
       findFirst: jest.fn(),
+      findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
     },
@@ -137,6 +138,7 @@ describe('PeopleInviteService', () => {
 
     service = module.get<PeopleInviteService>(PeopleInviteService);
     jest.clearAllMocks();
+    (mockDb.user.findMany as jest.Mock).mockResolvedValue([]);
   });
 
   it('should be defined', () => {
@@ -337,6 +339,9 @@ describe('PeopleInviteService', () => {
         email: 'emp@example.com',
         emailVerified: true,
       });
+      (mockDb.user.findMany as jest.Mock).mockResolvedValue([
+        { id: 'user_elsewhere', email: 'emp@example.com' },
+      ]);
       (mockDb.member.findFirst as jest.Mock).mockImplementation(
         async ({ where }: { where: { organizationId?: unknown } }) =>
           typeof where.organizationId === 'object'
@@ -793,8 +798,10 @@ describe('PeopleInviteService', () => {
       (mockDb.organization.findUnique as jest.Mock).mockResolvedValue({
         name: 'Test Org',
       });
+      const createdAt = new Date('2026-02-01T00:00:00Z');
       (mockDb.invitation.create as jest.Mock).mockResolvedValue({
         id: 'inv_new',
+        createdAt,
       });
 
       await service.inviteMembers({
@@ -806,6 +813,7 @@ describe('PeopleInviteService', () => {
         organizationId: baseParams.organizationId,
         email: 'admin@example.com',
         keepInvitationId: 'inv_new',
+        keepCreatedAt: createdAt,
       });
       expect(
         (supersedePendingInvitations as jest.Mock).mock.invocationCallOrder[0],

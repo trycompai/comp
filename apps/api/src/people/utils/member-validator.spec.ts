@@ -6,6 +6,9 @@ jest.mock('@db', () => ({
     member: {
       findFirst: jest.fn(),
     },
+    user: {
+      findMany: jest.fn(),
+    },
   },
 }));
 
@@ -120,6 +123,9 @@ describe('MemberValidator — membership in another organization', () => {
   });
 
   it('matches invitees by email case-insensitively', async () => {
+    (mockedDb.user.findMany as jest.Mock).mockResolvedValue([
+      { id: 'usr_a', email: 'a@x.com' },
+    ]);
     (mockedDb.member.findFirst as jest.Mock).mockResolvedValue({ id: 'm' });
 
     await expect(
@@ -127,15 +133,31 @@ describe('MemberValidator — membership in another organization', () => {
     ).resolves.toBe(true);
     expect(mockedDb.member.findFirst).toHaveBeenCalledWith({
       where: {
+        userId: 'usr_a',
         organizationId: { not: 'org_1' },
         isActive: true,
         deactivated: false,
-        user: {
-          email: { equals: 'A@x.com', mode: 'insensitive' },
-          members: { none: { organizationId: 'org_1' } },
-        },
+        user: { members: { none: { organizationId: 'org_1' } } },
       },
       select: { id: true },
     });
   });
+
+  it.each([
+    ['_', 'j_smith@acme.com', 'jxsmith@acme.com'],
+    ['%', 'a%@acme.com', 'abc@acme.com'],
+  ])(
+    'treats %s in the invitee email literally, not as a wildcard',
+    async (_char, email, lookalike) => {
+      (mockedDb.user.findMany as jest.Mock).mockResolvedValue([
+        { id: 'usr_lookalike', email: lookalike },
+      ]);
+      (mockedDb.member.findFirst as jest.Mock).mockResolvedValue({ id: 'm' });
+
+      await expect(
+        MemberValidator.emailBelongsToOtherOrganization(email, 'org_1'),
+      ).resolves.toBe(false);
+      expect(mockedDb.member.findFirst).not.toHaveBeenCalled();
+    },
+  );
 });

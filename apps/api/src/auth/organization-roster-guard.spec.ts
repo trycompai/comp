@@ -174,6 +174,44 @@ describe('assertMemberReadForRosterRoute', () => {
     ).resolves.toBe('FORBIDDEN');
   });
 
+  it('checks only the named organization when one is given, like better-auth', async () => {
+    ROLES[ORG] = 'employee';
+    ROLES[OTHER_ORG] = 'admin';
+
+    for (const path of ROSTER_ROUTES) {
+      await expect(
+        outcome(context(path, { query: { organizationId: OTHER_ORG } })),
+      ).resolves.toBe('allowed');
+    }
+    await expect(
+      outcome(
+        context('/organization/list-members', {
+          query: { organizationSlug: 'other-slug' },
+        }),
+      ),
+    ).resolves.toBe('allowed');
+  });
+
+  it('checks the slug over the id on list-members, and ignores a slug on list-invitations', async () => {
+    ROLES[ORG] = 'admin';
+    ROLES[OTHER_ORG] = 'employee';
+
+    await expect(
+      outcome(
+        context('/organization/list-members', {
+          query: { organizationId: ORG, organizationSlug: 'other-slug' },
+        }),
+      ),
+    ).resolves.toBe('FORBIDDEN');
+    await expect(
+      outcome(
+        context('/organization/list-invitations', {
+          query: { organizationId: OTHER_ORG, organizationSlug: 'acme' },
+        }),
+      ),
+    ).resolves.toBe('FORBIDDEN');
+  });
+
   it('refuses a member without member:read asking for another user’s role', async () => {
     ROLES[ORG] = 'employee';
     const path = '/organization/get-active-member-role';

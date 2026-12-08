@@ -13,7 +13,12 @@ jest.mock('@db', () => ({
   },
   db: {
     organization: { findUnique: jest.fn() },
-    user: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+    user: {
+      findFirst: jest.fn(),
+      findMany: jest.fn(async () => []),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
     member: {
       findFirst: jest.fn(),
       create: (...args: unknown[]) => memberCreate(...args),

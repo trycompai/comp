@@ -122,12 +122,13 @@ export class DeviceAgentAuthService {
       throw new ForbiddenException('Not a member of this organization');
     }
 
-    const device = dto.serialNumber
+    const { device, created } = dto.serialNumber
       ? await registerWithSerial({ member, dto })
       : await registerWithoutSerial({ member, dto });
 
     // A deactivation that ran while this request was past the check above
-    // would otherwise leave the freshly written row behind.
+    // would otherwise leave a freshly created row behind. A row that existed
+    // before this call is left alone.
     const stillActive = await db.member.findFirst({
       where: {
         id: member.id,
@@ -139,10 +140,12 @@ export class DeviceAgentAuthService {
     });
 
     if (!stillActive) {
-      await removeDeviceWithoutFindings({
-        deviceId: device.id,
-        organizationId: dto.organizationId,
-      });
+      if (created) {
+        await removeDeviceWithoutFindings({
+          deviceId: device.id,
+          organizationId: dto.organizationId,
+        });
+      }
       throw new ForbiddenException('Not a member of this organization');
     }
 

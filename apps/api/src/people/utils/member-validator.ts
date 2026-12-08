@@ -150,23 +150,26 @@ export class MemberValidator {
     return otherMembership !== null;
   }
 
-  /** As belongsToOtherOrganization, for an invitee known only by email. */
+  /**
+   * As belongsToOtherOrganization, for an invitee known only by email. An
+   * insensitive `equals` is an unescaped ILIKE on Postgres (`_` and `%` are
+   * wildcards), so it only collects candidates; the exact comparison decides.
+   */
   static async emailBelongsToOtherOrganization(
     email: string,
     organizationId: string,
   ): Promise<boolean> {
-    const otherMembership = await db.member.findFirst({
-      where: {
-        organizationId: { not: organizationId },
-        isActive: true,
-        deactivated: false,
-        user: {
-          email: { equals: email, mode: 'insensitive' },
-          members: { none: { organizationId } },
-        },
-      },
-      select: { id: true },
+    const target = email.toLowerCase();
+    const candidates = await db.user.findMany({
+      where: { email: { equals: email, mode: 'insensitive' } },
+      select: { id: true, email: true },
     });
-    return otherMembership !== null;
+    for (const user of candidates) {
+      if (user.email.toLowerCase() !== target) continue;
+      if (await this.belongsToOtherOrganization(user.id, organizationId)) {
+        return true;
+      }
+    }
+    return false;
   }
 }

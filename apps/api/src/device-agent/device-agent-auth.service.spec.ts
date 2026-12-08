@@ -262,6 +262,31 @@ describe('DeviceAgentAuthService', () => {
       expect(mockDb.device.update).not.toHaveBeenCalled();
     });
 
+    it('keeps an existing device and refuses when the member is deactivated mid-registration', async () => {
+      (mockDb.member.findFirst as jest.Mock)
+        .mockResolvedValueOnce({ id: 'member-1' })
+        .mockResolvedValueOnce(null);
+      (mockDb.device.findFirst as jest.Mock).mockResolvedValue({
+        id: 'dev-existing',
+      });
+      (mockDb.device.update as jest.Mock).mockResolvedValue({
+        id: 'dev-existing',
+        agentSessionId: null,
+      });
+      (mockDb.finding.count as jest.Mock).mockResolvedValue(0);
+
+      await expect(
+        service.registerDevice({
+          userId: 'user-1',
+          sessionId: 'ses-1',
+          dto: baseDto,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockDb.device.create).not.toHaveBeenCalled();
+      expect(mockDb.device.deleteMany).not.toHaveBeenCalled();
+      expect(mockDb.device.update).toHaveBeenCalledTimes(1);
+    });
+
     it('should create a new device without serial number', async () => {
       (mockDb.member.findFirst as jest.Mock).mockResolvedValue({
         id: 'member-1',
