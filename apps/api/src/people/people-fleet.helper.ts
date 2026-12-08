@@ -78,8 +78,10 @@ export async function getFleetComplianceForMember(
   }
 
   try {
-    const labelHostsData =
-      await fleetService.getHostsByLabel(memberFleetLabelId);
+    const labelHostsData = await fleetService.getHostsByLabel({
+      labelId: memberFleetLabelId,
+      ownerId: memberId,
+    });
     const firstHost = labelHostsData?.hosts?.[0];
 
     if (!firstHost) {
@@ -132,9 +134,10 @@ export async function getAllEmployeeDevices(
     const labelResponses = await Promise.all(
       membersWithLabels.map(async (employee) => {
         try {
-          const data = await fleetService.getHostsByLabel(
-            employee.fleetDmLabelId!,
-          );
+          const data = await fleetService.getHostsByLabel({
+            labelId: employee.fleetDmLabelId!,
+            ownerId: employee.id,
+          });
           return {
             userId: employee.userId,
             userName: employee.user?.name,

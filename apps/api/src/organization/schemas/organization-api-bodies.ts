@@ -35,11 +35,6 @@ export const UPDATE_ORGANIZATION_BODY: ApiBodyOptions = {
         description: 'Whether onboarding is completed',
         example: true,
       },
-      fleetDmLabelId: {
-        type: 'integer',
-        description: 'FleetDM label ID for device management',
-        example: 123,
-      },
       isFleetSetupCompleted: {
         type: 'boolean',
         description: 'Whether FleetDM setup is completed',

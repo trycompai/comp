@@ -911,7 +911,10 @@ describe('PeopleService', () => {
 
       await service.deleteById('mem_1', 'org_123', 'usr_actor');
 
-      expect(fleetService.removeHostsByLabel).toHaveBeenCalledWith(42);
+      expect(fleetService.removeHostsByLabel).toHaveBeenCalledWith({
+        fleetDmLabelId: 42,
+        ownerId: 'mem_1',
+      });
     });
 
     describe('when skipOffboarding is true', () => {
@@ -1259,7 +1262,10 @@ describe('PeopleService', () => {
       const result = await service.unlinkDevice('mem_1', 'org_123');
 
       expect(result.fleetDmLabelId).toBeNull();
-      expect(fleetService.removeHostsByLabel).toHaveBeenCalledWith(42);
+      expect(fleetService.removeHostsByLabel).toHaveBeenCalledWith({
+        fleetDmLabelId: 42,
+        ownerId: 'mem_1',
+      });
       expect(MemberQueries.unlinkDevice).toHaveBeenCalledWith(
         'mem_1',
         'org_123',
@@ -1323,6 +1329,10 @@ describe('PeopleService', () => {
       const result = await service.removeHostById('mem_1', 'org_123', 100);
 
       expect(result).toEqual({ success: true });
+      expect(fleetService.getHostsByLabel).toHaveBeenCalledWith({
+        labelId: 42,
+        ownerId: 'mem_1',
+      });
       expect(fleetService.removeHostById).toHaveBeenCalledWith(100);
     });
 

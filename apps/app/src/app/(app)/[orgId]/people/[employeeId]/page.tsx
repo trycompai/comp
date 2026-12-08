@@ -6,6 +6,7 @@ import {
   trainingVideos as trainingVideosData,
 } from '@/lib/data/training-videos';
 import { getFleetInstance } from '@/lib/fleet';
+import { getOwnedLabelHosts } from '@/lib/fleet-label-hosts';
 import { serverApi } from '@/lib/server-api-client';
 import type { EmployeeTrainingVideoCompletion, Member, User } from '@db';
 import { db } from '@db/server';
@@ -226,8 +227,11 @@ const getFleetPolicies = async (member: Member & { user: User }) => {
   }
 
   try {
-    const deviceResponse = await fleet.get(`/labels/${member.fleetDmLabelId}/hosts`);
-    const device = deviceResponse.data.hosts?.[0];
+    const [device] = await getOwnedLabelHosts({
+      fleet,
+      labelId: member.fleetDmLabelId,
+      ownerId: member.id,
+    });
 
     if (!device) {
       console.log(
