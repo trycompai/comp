@@ -60,8 +60,9 @@ describe('TaskIntegrationChecksService', () => {
   const baseManifest = {
     id: 'github',
     checks: [
-      { id: CHECK_ID, name: 'Branch Protection' },
-      { id: 'dependabot', name: 'Dependabot' },
+      { id: CHECK_ID, name: 'Branch Protection', taskMapping: 'tpl_code' },
+      { id: 'dependabot', name: 'Dependabot', taskMapping: 'tpl_code' },
+      { id: 'unmapped', name: 'Unmapped', taskMapping: 'tpl_other' },
     ],
   };
 
@@ -85,7 +86,10 @@ describe('TaskIntegrationChecksService', () => {
       slug: 'github',
     });
     mockedGetManifest.mockReturnValue(baseManifest as never);
-    mockedFindTask.mockResolvedValue({ id: TASK_ID } as never);
+    mockedFindTask.mockResolvedValue({
+      id: TASK_ID,
+      taskTemplateId: 'tpl_code',
+    } as never);
     mockConnectionService.updateConnectionMetadata.mockResolvedValue(
       baseConnection as never,
     );
@@ -184,6 +188,45 @@ describe('TaskIntegrationChecksService', () => {
           taskId: TASK_ID,
           connectionId: CONNECTION_ID,
           checkId: 'does_not_exist',
+          organizationId: ORG_ID,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(
+        mockConnectionService.updateConnectionMetadata,
+      ).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('check mapping', () => {
+    const methods = ['disconnectCheckFromTask', 'reconnectCheckToTask'] as const;
+
+    it.each(methods)(
+      '%s rejects a check not mapped to the task template',
+      async (method) => {
+        await expect(
+          service[method]({
+            taskId: TASK_ID,
+            connectionId: CONNECTION_ID,
+            checkId: 'unmapped',
+            organizationId: ORG_ID,
+          }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(
+          mockConnectionService.updateConnectionMetadata,
+        ).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(methods)('%s rejects a task with no template', async (method) => {
+      mockedFindTask.mockResolvedValue({
+        id: TASK_ID,
+        taskTemplateId: null,
+      } as never);
+      await expect(
+        service[method]({
+          taskId: TASK_ID,
+          connectionId: CONNECTION_ID,
+          checkId: CHECK_ID,
           organizationId: ORG_ID,
         }),
       ).rejects.toBeInstanceOf(BadRequestException);

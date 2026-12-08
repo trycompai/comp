@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException } from '@nestjs/common';
 import { TaskIntegrationsController } from './task-integrations.controller';
 import { HybridAuthGuard } from '../../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../../auth/permission.guard';
@@ -68,7 +69,12 @@ const MANIFEST = {
   name: 'Amazon Web Services',
   auth: { type: 'custom' },
   checks: [
-    { id: 'aws-s3-encryption', name: 'S3 — default encryption enabled' },
+    {
+      id: 'aws-s3-encryption',
+      name: 'S3 — default encryption enabled',
+      taskMapping: 'tpl_encryption',
+    },
+    { id: 'aws-unmapped', name: 'Unmapped check', taskMapping: 'tpl_other' },
   ],
 };
 
@@ -269,6 +275,7 @@ describe('TaskIntegrationsController', () => {
       organizationId: 'org_1',
       status: 'todo',
       frequency: null,
+      taskTemplateId: 'tpl_encryption',
     });
     mockProviderRepository.findById.mockResolvedValue({
       id: 'prov_aws',
@@ -302,6 +309,60 @@ describe('TaskIntegrationsController', () => {
   });
 
   const body = { connectionId: 'conn_1', checkId: 'aws-s3-encryption' };
+
+  describe('runCheckForTask (check mapping)', () => {
+    beforeEach(() => {
+      mockConnectionRepository.findById.mockResolvedValue({
+        id: 'conn_1',
+        organizationId: 'org_1',
+        providerId: 'prov_aws',
+        status: 'active',
+      });
+      mockConnectionRepository.findActiveByProviderAndOrg.mockResolvedValue([
+        {
+          id: 'conn_1',
+          organizationId: 'org_1',
+          providerId: 'prov_aws',
+          metadata: {},
+          variables: {},
+        },
+      ]);
+      mockedRunAllChecks.mockResolvedValue(passingResult());
+    });
+
+    it('rejects a check that is not mapped to the task template', async () => {
+      await expect(
+        controller.runCheckForTask('task_1', 'org_1', {
+          connectionId: 'conn_1',
+          checkId: 'aws-unmapped',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockCheckRunRepository.create).not.toHaveBeenCalled();
+      expect(mockedRunAllChecks).not.toHaveBeenCalled();
+      expect(mockTaskUpdate).not.toHaveBeenCalled();
+    });
+
+    it('rejects a task that has no template', async () => {
+      mockTaskFindUnique.mockResolvedValue({
+        id: 'task_1',
+        organizationId: 'org_1',
+        status: 'todo',
+        frequency: null,
+        taskTemplateId: null,
+      });
+      await expect(
+        controller.runCheckForTask('task_1', 'org_1', body),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockCheckRunRepository.create).not.toHaveBeenCalled();
+      expect(mockTaskUpdate).not.toHaveBeenCalled();
+    });
+
+    it('runs a check mapped to the task template', async () => {
+      const result = await controller.runCheckForTask('task_1', 'org_1', body);
+      expect(result.success).toBe(true);
+      expect(mockCheckRunRepository.create).toHaveBeenCalledTimes(1);
+    });
+  });
 
   describe('runCheckForTask (all accounts)', () => {
     it('runs the check for EVERY active account of the provider', async () => {
