@@ -412,7 +412,7 @@ Remediation: Status of fixes (e.g. 3 of 5 critical findings remediated; 2 in pro
         label: 'Or upload file (optional if you add a link above)',
         type: 'file',
         required: false,
-        accept: '.pdf,.png,.jpg,.jpeg,.svg,.vsdx',
+        accept: '.pdf,.png,.jpg,.jpeg,.vsdx',
         description: 'PDF, image, or Visio file',
       },
     ],
