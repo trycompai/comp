@@ -1,23 +1,19 @@
 import { VendorOverview } from '@/app/(app)/[orgId]/vendors/backup-overview/components/charts/vendor-overview';
-import { getServersideSession } from '@/lib/get-session';
+import { requireRoutePermission } from '@/lib/permissions.server';
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
-import { redirect } from 'next/navigation';
 
-export default async function VendorManagement() {
-  const {
-    session: { activeOrganizationId },
-  } = await getServersideSession({
-    headers: await headers(),
-  });
-
-  if (!activeOrganizationId) {
-    redirect('/');
-  }
+export default async function VendorManagement({
+  params,
+}: {
+  params: Promise<{ orgId: string }>;
+}) {
+  const { orgId } = await params;
+  // Checked here, not only in the layouts: an RSC request can skip layouts.
+  await requireRoutePermission('vendors', orgId);
 
   return (
     <div className="space-y-4 sm:space-y-8">
-      <VendorOverview organizationId={activeOrganizationId} />
+      <VendorOverview organizationId={orgId} />
     </div>
   );
 }

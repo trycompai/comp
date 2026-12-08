@@ -31,8 +31,8 @@ export async function Overview() {
   const memberships = await db.member.findMany({
     where: {
       userId: session.user.id,
-      // We might want to filter by role if needed, but let's see all memberships first
-      // role: "employee", // Keep commented unless needed
+      isActive: true,
+      deactivated: false,
     },
     include: {
       user: true,

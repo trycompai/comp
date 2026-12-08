@@ -36,7 +36,16 @@ jest.mock('@db', () => ({
   },
 }));
 
+jest.mock('../../people/utils/cancel-removed-member-invitations', () => ({
+  deactivateAndCancelInvitations: jest.fn(
+    async ({ deactivate }: { deactivate: () => Promise<unknown> }) =>
+      deactivate(),
+  ),
+}));
+
 import { GenericEmployeeSyncService } from './generic-employee-sync.service';
+import { deactivateAndCancelInvitations } from '../../people/utils/cancel-removed-member-invitations';
+import { OTHER_ORGANIZATION_SKIP_REASON } from '../../people/utils/member-validator';
 
 describe('GenericEmployeeSyncService role validation', () => {
   let service: GenericEmployeeSyncService;
@@ -250,6 +259,7 @@ describe('GenericEmployeeSyncService role validation', () => {
   describe('Phase 2 deactivation gating (isDirectorySource)', () => {
     const existingOrgMember = {
       id: 'mem_existing',
+      userId: 'usr_existing',
       role: 'employee',
       offboardDate: null,
       user: { email: 'still-here@example.com' },
@@ -313,6 +323,14 @@ describe('GenericEmployeeSyncService role validation', () => {
         }),
       );
       expect(result.deactivated).toBe(1);
+      // Its pending invitations would otherwise let it back in.
+      expect(deactivateAndCancelInvitations).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: 'org_1',
+          userId: existingOrgMember.userId,
+          deactivate: expect.any(Function),
+        }),
+      );
     });
 
     it('does not deactivate when isDirectorySource is true but the absent member is in a different domain', async () => {
@@ -450,6 +468,46 @@ describe('GenericEmployeeSyncService role validation', () => {
         }),
       );
       expect(result.deactivated).toBe(1);
+    });
+  });
+
+  describe('existing users of other organizations', () => {
+    const activeElsewhere = async ({
+      where,
+    }: {
+      where: { organizationId?: unknown };
+    }) =>
+      typeof where.organizationId === 'object' ? { id: 'mem_elsewhere' } : null;
+
+    it('skips a pre-existing user active in another organization', async () => {
+      mockUserFindUnique.mockResolvedValue({
+        id: 'user_elsewhere',
+        email: 'new-hire@example.com',
+      });
+      mockMemberFindFirst.mockImplementation(activeElsewhere);
+
+      const result = await service.processEmployees({
+        organizationId: 'org_1',
+        employees: [baseEmployee()],
+      });
+
+      expect(mockMemberCreate).not.toHaveBeenCalled();
+      expect(result.details).toContainEqual({
+        email: 'new-hire@example.com',
+        status: 'skipped',
+        reason: OTHER_ORGANIZATION_SKIP_REASON,
+      });
+    });
+
+    it('imports a user this sync created', async () => {
+      mockMemberFindFirst.mockImplementation(activeElsewhere);
+
+      await service.processEmployees({
+        organizationId: 'org_1',
+        employees: [baseEmployee()],
+      });
+
+      expect(mockMemberCreate).toHaveBeenCalledTimes(1);
     });
   });
 });

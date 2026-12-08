@@ -88,6 +88,7 @@ describe('resolveAssistantChatContext', () => {
         userId: 'usr_1',
         organizationId: 'org_other',
         deactivated: false,
+        isActive: true,
       },
       select: { role: true },
     });

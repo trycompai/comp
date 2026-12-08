@@ -1,11 +1,10 @@
+import { requireRoutePermission } from '@/lib/permissions.server';
 import { serverApi } from '@/lib/server-api-client';
-import { auth } from '@/utils/auth';
 import type { Member, User } from '@db';
 import { db } from '@db/server';
 import { PageHeader, PageLayout } from '@trycompai/design-system';
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import type {
   BackgroundCheckBillingStatus,
   BackgroundCheckRecord,
@@ -18,6 +17,9 @@ export default async function EmployeeBackgroundCheckPage({
   params: Promise<{ employeeId: string; orgId: string }>;
 }) {
   const { employeeId, orgId } = await params;
+  // Checked here, not only in the layouts: an RSC request can skip layouts.
+  await requireRoutePermission('people', orgId);
+
   const employee = await getEmployee({ employeeId, orgId });
 
   if (!employee) {
@@ -78,19 +80,11 @@ async function getEmployee({
   employeeId: string;
   orgId: string;
 }): Promise<(Member & { user: User }) | null> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  const organizationId = session?.session.activeOrganizationId;
-
-  if (!organizationId || organizationId !== orgId) {
-    redirect('/');
-  }
-
+  // Keyed by the URL orgId, which the page verified with requireRoutePermission.
   return db.member.findFirst({
     where: {
       id: employeeId,
-      organizationId,
+      organizationId: orgId,
     },
     include: {
       user: true,

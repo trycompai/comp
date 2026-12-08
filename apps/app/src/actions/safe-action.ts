@@ -244,6 +244,7 @@ export const authWithOrgAccessClient = authActionClient.use(async ({ next, clien
       userId: ctx.user!.id,
       organizationId,
       deactivated: false,
+      isActive: true,
     },
   });
 

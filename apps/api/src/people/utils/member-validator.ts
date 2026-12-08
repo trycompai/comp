@@ -1,6 +1,10 @@
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { db } from '@db';
 
+/** Why a directory sync did not add someone who belongs to another organization. */
+export const OTHER_ORGANIZATION_SKIP_REASON =
+  'Belongs to another organization. Invite them from People so they can accept.';
+
 export class MemberValidator {
   /**
    * Validates that an organization exists
@@ -106,5 +110,66 @@ export class MemberValidator {
         `User ${user.email} is already a member of this organization`,
       );
     }
+  }
+
+  /**
+   * A membership alone sends the user's device-agent data here and can make
+   * this their default workspace, so someone active elsewhere joins only by
+   * accepting an invitation.
+   */
+  static async validateUserNotInOtherOrganization(
+    userId: string,
+    organizationId: string,
+  ): Promise<void> {
+    if (await this.belongsToOtherOrganization(userId, organizationId)) {
+      throw new BadRequestException(
+        'This user belongs to another organization and must accept an invitation to join this one. Invite them by email with POST /v1/people/invite instead.',
+      );
+    }
+  }
+
+  /**
+   * Whether the user is an active member of another organization and has no
+   * membership row here. A membership row here (for example a removed member
+   * being re-added) already carries their consent.
+   */
+  static async belongsToOtherOrganization(
+    userId: string,
+    organizationId: string,
+  ): Promise<boolean> {
+    const otherMembership = await db.member.findFirst({
+      where: {
+        userId,
+        organizationId: { not: organizationId },
+        isActive: true,
+        deactivated: false,
+        user: { members: { none: { organizationId } } },
+      },
+      select: { id: true },
+    });
+    return otherMembership !== null;
+  }
+
+  /**
+   * As belongsToOtherOrganization, for an invitee known only by email. An
+   * insensitive `equals` is an unescaped ILIKE on Postgres (`_` and `%` are
+   * wildcards), so it only collects candidates; the exact comparison decides.
+   */
+  static async emailBelongsToOtherOrganization(
+    email: string,
+    organizationId: string,
+  ): Promise<boolean> {
+    const target = email.toLowerCase();
+    const candidates = await db.user.findMany({
+      where: { email: { equals: email, mode: 'insensitive' } },
+      select: { id: true, email: true },
+    });
+    for (const user of candidates) {
+      if (user.email.toLowerCase() !== target) continue;
+      if (await this.belongsToOtherOrganization(user.id, organizationId)) {
+        return true;
+      }
+    }
+    return false;
   }
 }

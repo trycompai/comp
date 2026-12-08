@@ -13,6 +13,7 @@ import { createDeviceAgentSession } from './device-agent-session.helper';
 import {
   registerWithSerial,
   registerWithoutSerial,
+  removeDeviceWithoutFindings,
 } from './device-registration.helpers';
 import { RegisterDeviceDto } from './dto/register-device.dto';
 import { CheckInDto } from './dto/check-in.dto';
@@ -81,7 +82,7 @@ export class DeviceAgentAuthService {
 
   async getMyOrganizations({ userId }: { userId: string }) {
     const memberships = await db.member.findMany({
-      where: { userId, deactivated: false },
+      where: { userId, deactivated: false, isActive: true },
       include: {
         organization: {
           select: { id: true, name: true, slug: true },
@@ -113,6 +114,7 @@ export class DeviceAgentAuthService {
         userId,
         organizationId: dto.organizationId,
         deactivated: false,
+        isActive: true,
       },
     });
 
@@ -120,9 +122,32 @@ export class DeviceAgentAuthService {
       throw new ForbiddenException('Not a member of this organization');
     }
 
-    const device = dto.serialNumber
+    const { device, created } = dto.serialNumber
       ? await registerWithSerial({ member, dto })
       : await registerWithoutSerial({ member, dto });
+
+    // A deactivation that ran while this request was past the check above
+    // would otherwise leave a freshly created row behind. A row that existed
+    // before this call is left alone.
+    const stillActive = await db.member.findFirst({
+      where: {
+        id: member.id,
+        organizationId: dto.organizationId,
+        deactivated: false,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+
+    if (!stillActive) {
+      if (created) {
+        await removeDeviceWithoutFindings({
+          deviceId: device.id,
+          organizationId: dto.organizationId,
+        });
+      }
+      throw new ForbiddenException('Not a member of this organization');
+    }
 
     if (device.agentSessionId && device.agentSessionId !== sessionId) {
       try {
@@ -159,7 +184,7 @@ export class DeviceAgentAuthService {
     const device = await db.device.findFirst({
       where: {
         id: dto.deviceId,
-        member: { userId, deactivated: false },
+        member: { userId, deactivated: false, isActive: true },
       },
     });
 
@@ -286,7 +311,7 @@ export class DeviceAgentAuthService {
     if (!deviceId) {
       const devices = await db.device.findMany({
         where: {
-          member: { userId, deactivated: false },
+          member: { userId, deactivated: false, isActive: true },
           ...(organizationId ? { organizationId } : {}),
         },
         orderBy: { installedAt: 'desc' },
@@ -298,7 +323,7 @@ export class DeviceAgentAuthService {
     const device = await db.device.findFirst({
       where: {
         id: deviceId,
-        member: { userId, deactivated: false },
+        member: { userId, deactivated: false, isActive: true },
       },
     });
 

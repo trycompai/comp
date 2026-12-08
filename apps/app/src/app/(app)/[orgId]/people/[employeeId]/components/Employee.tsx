@@ -45,7 +45,7 @@ interface EmployeeProps {
   fleetPolicies: FleetPolicy[];
   host: Host;
   canEdit: boolean;
-  organization: Organization;
+  organization: Pick<Organization, 'id' | 'securityTrainingStepEnabled' | 'deviceAgentStepEnabled'>;
   memberDevice: DeviceWithChecks | null;
   orgId: string;
   hasHipaaFramework: boolean;

@@ -9,25 +9,102 @@ import { headers } from 'next/headers';
 import { z } from 'zod';
 import { authActionClientWithoutOrg } from '../safe-action';
 import type { ActionResponse } from '../types';
+import { inviterMayGrantRoles } from './accept-invitation-authority';
 
-async function validateInviteCode(inviteCode: string, invitedEmail: string) {
-  const pendingInvitation = await db.invitation.findFirst({
-    where: {
-      status: 'pending',
-      email: invitedEmail,
-      id: inviteCode,
-    },
-    include: {
-      organization: {
-        select: {
-          id: true,
-          name: true,
-        },
+type ClaimedInvitation = {
+  organizationId: string;
+  newMemberId: string | null;
+};
+
+/**
+ * Claims the invitation and applies the membership change in ONE transaction.
+ * The claim is conditional, so only a pending, unexpired invitation for this
+ * email flips to accepted, and a concurrent revoke or second accept matches no
+ * row. Any refusal after the claim (inviter no longer entitled, missing role)
+ * throws and rolls the claim back.
+ */
+async function claimInvitationAndJoin({
+  inviteCode,
+  userId,
+  invitedEmail,
+}: {
+  inviteCode: string;
+  userId: string;
+  invitedEmail: string;
+}): Promise<ClaimedInvitation> {
+  return db.$transaction(async (tx) => {
+    const claim = await tx.invitation.updateMany({
+      where: {
+        id: inviteCode,
+        status: 'pending',
+        email: invitedEmail,
+        expiresAt: { gt: new Date() },
       },
-    },
-  });
+      data: { status: 'accepted' },
+    });
+    if (claim.count !== 1) {
+      throw new Error('Invitation either used or expired');
+    }
 
-  return pendingInvitation;
+    const invitation = await tx.invitation.findUniqueOrThrow({
+      where: { id: inviteCode },
+      select: { organizationId: true, role: true, inviterId: true },
+    });
+
+    const entitled = await inviterMayGrantRoles({
+      client: tx,
+      organizationId: invitation.organizationId,
+      inviterId: invitation.inviterId,
+      invitedRoles: invitation.role,
+    });
+    if (!entitled) {
+      throw new Error('Invitation is no longer valid');
+    }
+
+    const existingMembership = await tx.member.findFirst({
+      where: { userId, organizationId: invitation.organizationId },
+    });
+
+    if (!existingMembership) {
+      if (!invitation.role) {
+        throw new Error('Invitation role is required');
+      }
+      const newMember = await tx.member.create({
+        data: {
+          userId,
+          organizationId: invitation.organizationId,
+          role: invitation.role,
+          department: 'none',
+        },
+      });
+      return { organizationId: invitation.organizationId, newMemberId: newMember.id };
+    }
+
+    // Same restoration rule as the People API: a removed member comes back
+    // with only the invited roles, never the roles removal revoked.
+    if (existingMembership.deactivated) {
+      await tx.member.update({
+        where: { id: existingMembership.id },
+        data: {
+          deactivated: false,
+          isActive: true,
+          role: normalizeRoleString(invitation.role),
+        },
+      });
+      return { organizationId: invitation.organizationId, newMemberId: null };
+    }
+
+    // An active member gets the invited roles unioned in, so promoting e.g.
+    // an employee to admin via an invite actually grants app access.
+    const mergedRole = mergeRoleStrings(existingMembership.role, invitation.role);
+    if (mergedRole !== normalizeRoleString(existingMembership.role)) {
+      await tx.member.update({
+        where: { id: existingMembership.id },
+        data: { role: mergedRole },
+      });
+    }
+    return { organizationId: invitation.organizationId, newMemberId: null };
+  });
 }
 
 const completeInvitationSchema = z.object({
@@ -66,115 +143,34 @@ export const completeInvitation = authActionClientWithoutOrg
       }
 
       try {
-        const invitation = await validateInviteCode(inviteCode, user.email);
-
-        if (!invitation) {
-          throw new Error('Invitation either used or expired');
-        }
-
-        const existingMembership = await db.member.findFirst({
-          where: {
-            userId: user.id,
-            organizationId: invitation.organizationId,
-          },
+        const { organizationId, newMemberId } = await claimInvitationAndJoin({
+          inviteCode,
+          userId: user.id,
+          invitedEmail: user.email,
         });
 
-        if (existingMembership) {
-          // Ensure the member ends up with at least the invited roles.
-          // Reactivate first since better-auth validates membership status when
-          // setting the active organization.
-          // - Deactivated members are reactivated with the invited roles.
-          // - Active members have the invited roles UNIONed into their existing
-          //   roles. Previously this branch left an active member's role
-          //   untouched, so promoting e.g. an employee to admin via an invite
-          //   never granted app access and the user hit "Access Denied".
-          if (existingMembership.deactivated) {
-            await db.member.update({
-              where: { id: existingMembership.id },
-              data: {
-                deactivated: false,
-                role: invitation.role,
-              },
-            });
-          } else {
-            const mergedRole = mergeRoleStrings(
-              existingMembership.role,
-              invitation.role,
-            );
-            if (mergedRole !== normalizeRoleString(existingMembership.role)) {
-              await db.member.update({
-                where: { id: existingMembership.id },
-                data: { role: mergedRole },
-              });
-            }
-          }
+        if (newMemberId) {
+          await createTrainingVideoEntries(newMemberId);
+        }
 
-          if (ctx.session.activeOrganizationId !== invitation.organizationId) {
-            await auth.api.setActiveOrganization({
-              headers: await headers(),
-              body: { organizationId: invitation.organizationId },
-            });
-          }
-
-          await db.invitation.update({
-            where: { id: invitation.id },
-            data: {
-              status: 'accepted',
-            },
+        // After the commit: better-auth validates membership status when
+        // setting the active organization, so it must see the reactivation.
+        if (newMemberId || ctx.session.activeOrganizationId !== organizationId) {
+          await auth.api.setActiveOrganization({
+            headers: await headers(),
+            body: { organizationId },
           });
-
-          revalidatePath(`/${invitation.organization.id}`);
-          revalidateTag(`user_${user.id}`, 'max');
-
-          return {
-            success: true,
-            data: {
-              accepted: true,
-              organizationId: invitation.organizationId,
-            },
-          };
         }
 
-        if (!invitation.role) {
-          throw new Error('Invitation role is required');
+        revalidatePath(`/${organizationId}`);
+        if (newMemberId) {
+          revalidatePath(`/${organizationId}/settings/users`);
         }
-
-        const newMember = await db.member.create({
-          data: {
-            userId: user.id,
-            organizationId: invitation.organizationId,
-            role: invitation.role,
-            department: 'none',
-          },
-        });
-
-        // Create training video completion entries for the new member
-        await createTrainingVideoEntries(newMember.id);
-
-        await db.invitation.update({
-          where: {
-            id: invitation.id,
-          },
-          data: {
-            status: 'accepted',
-          },
-        });
-
-        await auth.api.setActiveOrganization({
-          headers: await headers(),
-          body: { organizationId: invitation.organizationId },
-        });
-
-        revalidatePath(`/${invitation.organization.id}`);
-        revalidatePath(`/${invitation.organization.id}/settings/users`);
         revalidateTag(`user_${user.id}`, 'max');
 
         return {
           success: true,
-          data: {
-            accepted: true,
-            organizationId: invitation.organizationId,
-          },
+          data: { accepted: true, organizationId },
         };
       } catch (error) {
         console.error('Error accepting invitation:', error);

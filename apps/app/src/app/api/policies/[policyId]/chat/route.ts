@@ -44,6 +44,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ policyI
         userId: session.user.id,
         organizationId,
         deactivated: false,
+        isActive: true,
       },
     });
 
