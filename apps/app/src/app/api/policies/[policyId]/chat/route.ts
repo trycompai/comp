@@ -1,3 +1,4 @@
+import { serverApi } from '@/lib/api-server';
 import { auth } from '@/utils/auth';
 import { anthropic } from '@ai-sdk/anthropic';
 import { db } from '@db/server';
@@ -10,6 +11,13 @@ import { getPolicyTools } from '../../../../(app)/[orgId]/policies/[policyId]/ed
 // mid-tool-call, leaving runs stuck "Interrupted". Hosting plans clamp this to
 // their own max, so raising it is safe (no-op where unsupported).
 export const maxDuration = 300;
+
+interface ChatPolicy {
+  id: string;
+  name: string;
+  description: string | null;
+  content: unknown;
+}
 
 export async function POST(req: Request, { params }: { params: Promise<{ policyId: string }> }) {
   try {
@@ -55,27 +63,40 @@ export async function POST(req: Request, { params }: { params: Promise<{ policyI
       );
     }
 
-    const policy = await db.policy.findFirst({
-      where: {
-        id: policyId,
-        organizationId,
-      },
-      select: {
-        id: true,
-        name: true,
-        description: true,
-        content: true,
-      },
-    });
-
-    if (!policy) {
+    // The API enforces policy permissions and the persisted audience, even
+    // when the client supplies unsaved content instead of the stored body.
+    const policyResponse = await serverApi.get<ChatPolicy>(
+      `/v1/policies/${encodeURIComponent(policyId)}`,
+    );
+    if (policyResponse.status === 401) {
+      return NextResponse.json(
+        { message: 'You must be signed in to use the AI assistant.' },
+        { status: 401 },
+      );
+    }
+    if (policyResponse.status === 403) {
+      return NextResponse.json(
+        { message: "You don't have access to this policy's AI assistant." },
+        { status: 403 },
+      );
+    }
+    if (policyResponse.status === 404) {
       return NextResponse.json(
         { message: 'This policy could not be found. It may have been removed.' },
         { status: 404 },
       );
     }
+    if (
+      policyResponse.error ||
+      policyResponse.status < 200 ||
+      policyResponse.status >= 300 ||
+      !policyResponse.data
+    ) {
+      throw new Error('Policy authorization request failed');
+    }
+    const policy = policyResponse.data;
 
-    // Prefer live editor content (sent from client) over DB content,
+    // Prefer live editor content (sent from client) over API content,
     // since the editor may have unsaved accepted changes
     const policyContentText = currentContent || convertPolicyContentToText(policy.content);
 

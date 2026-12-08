@@ -29,6 +29,7 @@ jest.mock('@db', () => ({
       findFirst: jest.fn(),
       findMany: jest.fn(),
       update: jest.fn(),
+      count: jest.fn(),
     },
     task: {
       findMany: jest.fn(),

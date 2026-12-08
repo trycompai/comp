@@ -125,6 +125,8 @@ export const IPC_CHANNELS = {
   LOGIN: 'auth:login',
   LOGOUT: 'auth:logout',
   AUTH_STATE_CHANGED: 'auth:state-changed',
+  /** The pending browser sign-in's verification code, or null once it is over. */
+  SIGN_IN_CODE_CHANGED: 'auth:sign-in-code-changed',
   GET_CHECK_RESULTS: 'checks:get-results',
   RUN_CHECKS_NOW: 'checks:run-now',
   CHECK_RESULTS_UPDATED: 'checks:results-updated',

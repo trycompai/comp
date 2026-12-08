@@ -34,6 +34,7 @@ import {
 import { useAutomationVersions } from '../../hooks/use-automation-versions';
 import { useSharedChatContext } from '../../lib/chat-context';
 import { useTaskAutomationStore } from '../../lib/task-automation-store';
+import { useCanExecuteAutomation } from '../../lib/use-can-execute-automation';
 import type { ChatUIMessage } from '../chat/types';
 import { Panel, PanelHeader } from '../panels/panels';
 import { PublishDialog } from '../PublishDialog';
@@ -60,6 +61,8 @@ export function WorkflowVisualizerSimple({ className }: Props) {
   }>();
   const { chat, automationIdRef } = useSharedChatContext();
   const { sendMessage } = useChat<ChatUIMessage>({ chat });
+  // Running or publishing hands the script the org's secrets.
+  const canExecuteAutomation = useCanExecuteAutomation();
   const [publishDialogOpen, setPublishDialogOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState<EvidenceAutomationVersion | null>(null);
@@ -312,10 +315,12 @@ Please fix the automation script to resolve this error.`;
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}
-                <Button size="sm" onClick={() => setPublishDialogOpen(true)}>
-                  <Upload className="h-4 w-4 mr-2" />
-                  Publish
-                </Button>
+                {canExecuteAutomation && (
+                  <Button size="sm" onClick={() => setPublishDialogOpen(true)}>
+                    <Upload className="h-4 w-4 mr-2" />
+                    Publish
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -355,7 +360,7 @@ Please fix the automation script to resolve this error.`;
                       key={`workflow-${automation?.id}-${automation?.evaluationCriteria ? 'with-criteria' : 'no-criteria'}`}
                       steps={steps}
                       title={title || 'Automation Workflow'}
-                      onTest={handleTest}
+                      onTest={canExecuteAutomation ? handleTest : undefined}
                       isTesting={isExecuting}
                       integrationsUsed={integrationsUsed || []}
                       evaluationCriteria={automation?.evaluationCriteria}

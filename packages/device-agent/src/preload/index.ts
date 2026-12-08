@@ -28,6 +28,14 @@ contextBridge.exposeInMainWorld('compAgent', {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.AUTH_STATE_CHANGED, handler);
   },
 
+  onSignInCodeChanged: (callback: (code: string | null) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, code: string | null) => {
+      callback(code);
+    };
+    ipcRenderer.on(IPC_CHANNELS.SIGN_IN_CODE_CHANGED, handler);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.SIGN_IN_CODE_CHANGED, handler);
+  },
+
   onCheckResultsUpdated: (
     callback: (data: { results: unknown[]; isCompliant: boolean }) => void,
   ) => {

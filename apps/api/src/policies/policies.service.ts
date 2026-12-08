@@ -27,6 +27,7 @@ import type {
 } from './dto/version.dto';
 import { checkAutoCompletePhases } from '../frameworks/frameworks-timeline.helper';
 import { TimelinesService } from '../timelines/timelines.service';
+import { publishedPolicyFields } from './published-policy-fields';
 
 // Fields returned by updateById in both the standard and auto-publish paths.
 const POLICY_UPDATE_SELECT = {
@@ -82,16 +83,23 @@ export class PoliciesService {
     organizationId,
     excludeContent,
     includeArchived,
+    readablePolicyIds,
   }: {
     organizationId: string;
     excludeContent?: boolean;
     includeArchived?: boolean;
+    readablePolicyIds?: string[];
   }) {
     try {
       const policies = await db.policy.findMany({
-        where: includeArchived
-          ? { organizationId }
-          : { organizationId, isArchived: false, archivedAt: null },
+        where: {
+          ...(includeArchived
+            ? { organizationId }
+            : { organizationId, isArchived: false, archivedAt: null }),
+          ...(readablePolicyIds === undefined
+            ? {}
+            : { id: { in: readablePolicyIds } }),
+        },
         select: {
           id: true,
           name: true,
@@ -117,6 +125,10 @@ export class PoliciesService {
           pendingVersionId: true,
           displayFormat: true,
           pdfUrl: true,
+          currentVersion:
+            readablePolicyIds === undefined
+              ? false
+              : { select: { content: !excludeContent, pdfUrl: true } },
           assignee: {
             select: {
               id: true,
@@ -136,7 +148,19 @@ export class PoliciesService {
           (excludeContent ? ' (content excluded)' : '') +
           (includeArchived ? ' (archived included)' : ''),
       );
-      return policies;
+      if (readablePolicyIds === undefined) return policies;
+      return policies.map(({ currentVersion, ...policy }) => ({
+        ...policy,
+        ...publishedPolicyFields({
+          policy: {
+            ...policy,
+            currentVersion: currentVersion
+              ? { content: currentVersion.content ?? [], pdfUrl: currentVersion.pdfUrl }
+              : null,
+          },
+          excludeContent,
+        }),
+      }));
     } catch (error) {
       this.logger.error(
         `Failed to retrieve policies for organization ${organizationId}:`,
@@ -1556,7 +1580,7 @@ export class PoliciesService {
         organizationId,
         isArchived: false,
         archivedAt: null,
-        ...(policyIds && policyIds.length > 0 ? { id: { in: policyIds } } : {}),
+        ...(policyIds === undefined ? {} : { id: { in: policyIds } }),
       },
       select: {
         id: true,
