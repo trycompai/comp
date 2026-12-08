@@ -63,7 +63,14 @@ export async function resolveAssistantChatContext({
   }
 
   const member = await db.member.findFirst({
-    where: { userId, organizationId: requested, deactivated: false },
+    // Same active-member predicate HybridAuthGuard applies: the People Status
+    // dropdown sets only `isActive: false`.
+    where: {
+      userId,
+      organizationId: requested,
+      deactivated: false,
+      isActive: true,
+    },
     select: { role: true },
   });
   if (!member) {

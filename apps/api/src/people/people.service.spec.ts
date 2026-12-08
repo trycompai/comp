@@ -105,6 +105,7 @@ jest.mock('@trycompai/email', () => ({
 jest.mock('./utils/member-validator');
 jest.mock('./utils/member-queries');
 jest.mock('./utils/login-email-change');
+jest.mock('./utils/cancel-removed-member-invitations');
 
 import { db, Prisma } from '@db';
 import {
@@ -257,6 +258,68 @@ describe('PeopleService', () => {
         'org_123',
         createData,
       );
+    });
+
+    describe('user active in another organization', () => {
+      const ownerContext = {
+        organizationId: 'org_123',
+        authType: 'session' as const,
+        isApiKey: false,
+        isPlatformAdmin: false,
+        userId: 'usr_caller',
+        userRoles: ['owner'],
+      };
+
+      beforeEach(() => {
+        (MemberValidator.validateOrganization as jest.Mock).mockResolvedValue(
+          undefined,
+        );
+        (MemberValidator.validateUser as jest.Mock).mockResolvedValue(
+          undefined,
+        );
+        (MemberValidator.validateUserNotMember as jest.Mock).mockResolvedValue(
+          undefined,
+        );
+        (
+          MemberValidator.validateUserNotInOtherOrganization as jest.Mock
+        ).mockRejectedValueOnce(
+          new BadRequestException('belongs to another organization'),
+        );
+        jest
+          .mocked(db.member)
+          .findFirst.mockImplementation(
+            jest.fn().mockResolvedValue({ role: 'owner' }),
+          );
+      });
+
+      it('create refuses and adds no member', async () => {
+        await expect(
+          service.create({
+            organizationId: 'org_123',
+            createData: { userId: 'usr_elsewhere', role: 'employee' },
+            authContext: ownerContext,
+          }),
+        ).rejects.toThrow(BadRequestException);
+        expect(
+          MemberValidator.validateUserNotInOtherOrganization,
+        ).toHaveBeenCalledWith('usr_elsewhere', 'org_123');
+        expect(MemberQueries.createMember).not.toHaveBeenCalled();
+      });
+
+      it('bulkCreate reports the user as failed and adds no member', async () => {
+        const result = await service.bulkCreate({
+          organizationId: 'org_123',
+          bulkCreateData: {
+            members: [{ userId: 'usr_elsewhere', role: 'employee' }],
+          },
+          authContext: ownerContext,
+        });
+
+        expect(result.errors).toEqual([
+          expect.objectContaining({ index: 0, userId: 'usr_elsewhere' }),
+        ]);
+        expect(MemberQueries.createMember).not.toHaveBeenCalled();
+      });
     });
 
     it('should throw when user is already a member', async () => {

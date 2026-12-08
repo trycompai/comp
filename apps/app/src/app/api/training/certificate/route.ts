@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
 
     // Check caller is a member and has permission
     const currentUserMember = await db.member.findFirst({
-      where: { organizationId, userId: currentUserId, deactivated: false },
+      where: { organizationId, userId: currentUserId, deactivated: false, isActive: true },
     });
 
     if (!currentUserMember) {

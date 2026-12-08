@@ -22,6 +22,7 @@ export async function GET(req: NextRequest) {
       userId: session.user.id,
       organizationId,
       deactivated: false,
+      isActive: true,
     },
     select: { id: true },
   });

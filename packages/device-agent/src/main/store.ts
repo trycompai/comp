@@ -30,6 +30,7 @@ interface StoreSchema {
   lastCheckResults: CheckResult[];
   checkIntervalMs: number;
   openAtLogin: boolean;
+  approvedOrganizations: Record<string, string[]>;
 }
 
 const isDev = !app.isPackaged;
@@ -47,6 +48,9 @@ const store = new Store<StoreSchema>({
     lastCheckResults: [],
     checkIntervalMs: 60 * 60 * 1000, // 1 hour
     openAtLogin: true,
+    // Empty, so every install asks once at its next sign-in, including for the
+    // organizations it already reported to without anyone asking.
+    approvedOrganizations: {},
   },
 });
 
@@ -160,6 +164,28 @@ export function getLastCheckResults(): CheckResult[] {
 
 export function setLastCheckResults(results: CheckResult[]): void {
   store.set('lastCheckResults', results);
+}
+
+/**
+ * The organizations a user on this machine allowed the agent to report to, keyed
+ * by user so one person's choice never stands in for another's. Outlives sign-out
+ * on purpose, so a returning user is not asked again.
+ */
+export function getApprovedOrganizationIds(userId: string): string[] {
+  return store.get('approvedOrganizations')[userId] ?? [];
+}
+
+export function approveOrganization({
+  userId,
+  organizationId,
+}: {
+  userId: string;
+  organizationId: string;
+}): void {
+  const approved = store.get('approvedOrganizations');
+  const forUser = approved[userId] ?? [];
+  if (forUser.includes(organizationId)) return;
+  store.set('approvedOrganizations', { ...approved, [userId]: [...forUser, organizationId] });
 }
 
 export function getCheckInterval(): number {

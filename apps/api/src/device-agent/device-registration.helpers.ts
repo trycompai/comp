@@ -6,6 +6,9 @@ interface MemberRef {
   id: string;
 }
 
+const created = <T>(device: T) => ({ device, created: true });
+const reused = <T>(device: T) => ({ device, created: false });
+
 function buildUpdateData(dto: RegisterDeviceDto) {
   return {
     name: dto.name,
@@ -47,10 +50,12 @@ export async function registerWithSerial({
   const updateData = buildUpdateData(dto);
 
   if (existing) {
-    return db.device.update({
-      where: { id: existing.id },
-      data: { ...updateData, hostname: dto.hostname },
-    });
+    return reused(
+      await db.device.update({
+        where: { id: existing.id },
+        data: { ...updateData, hostname: dto.hostname },
+      }),
+    );
   }
 
   // Adopt any prior serial-less registration for the same physical device
@@ -70,25 +75,29 @@ export async function registerWithSerial({
   });
 
   if (orphan) {
-    return db.device.update({
-      where: { id: orphan.id },
+    return reused(
+      await db.device.update({
+        where: { id: orphan.id },
+        data: {
+          ...updateData,
+          hostname: dto.hostname,
+          serialNumber: dto.serialNumber!,
+        },
+      }),
+    );
+  }
+
+  return created(
+    await db.device.create({
       data: {
         ...updateData,
         hostname: dto.hostname,
         serialNumber: dto.serialNumber!,
+        memberId: member.id,
+        organizationId: dto.organizationId,
       },
-    });
-  }
-
-  return db.device.create({
-    data: {
-      ...updateData,
-      hostname: dto.hostname,
-      serialNumber: dto.serialNumber!,
-      memberId: member.id,
-      organizationId: dto.organizationId,
-    },
-  });
+    }),
+  );
 }
 
 async function handleFallbackSerial({
@@ -110,23 +119,41 @@ async function handleFallbackSerial({
   const updateData = buildUpdateData(dto);
 
   if (fallback) {
-    return db.device.update({
-      where: { id: fallback.id },
-      data: updateData,
-    });
+    return reused(
+      await db.device.update({
+        where: { id: fallback.id },
+        data: updateData,
+      }),
+    );
   }
 
   const fallbackSerial = `fallback:${dto.serialNumber}:${randomUUID()}`;
 
-  return db.device.create({
-    data: {
-      ...updateData,
-      hostname: dto.hostname,
-      serialNumber: fallbackSerial,
-      memberId: member.id,
-      organizationId: dto.organizationId,
-    },
-  });
+  return created(
+    await db.device.create({
+      data: {
+        ...updateData,
+        hostname: dto.hostname,
+        serialNumber: fallbackSerial,
+        memberId: member.id,
+        organizationId: dto.organizationId,
+      },
+    }),
+  );
+}
+
+// Finding.deviceId cascades on delete, so a device that carries auditor
+// findings is kept rather than destroying them.
+export async function removeDeviceWithoutFindings({
+  deviceId,
+  organizationId,
+}: {
+  deviceId: string;
+  organizationId: string;
+}) {
+  const findings = await db.finding.count({ where: { deviceId } });
+  if (findings > 0) return;
+  await db.device.deleteMany({ where: { id: deviceId, organizationId } });
 }
 
 export async function registerWithoutSerial({
@@ -148,19 +175,23 @@ export async function registerWithoutSerial({
   const updateData = buildUpdateData(dto);
 
   if (existing) {
-    return db.device.update({
-      where: { id: existing.id },
-      data: updateData,
-    });
+    return reused(
+      await db.device.update({
+        where: { id: existing.id },
+        data: updateData,
+      }),
+    );
   }
 
-  return db.device.create({
-    data: {
-      ...updateData,
-      hostname: dto.hostname,
-      serialNumber: null,
-      memberId: member.id,
-      organizationId: dto.organizationId,
-    },
-  });
+  return created(
+    await db.device.create({
+      data: {
+        ...updateData,
+        hostname: dto.hostname,
+        serialNumber: null,
+        memberId: member.id,
+        organizationId: dto.organizationId,
+      },
+    }),
+  );
 }

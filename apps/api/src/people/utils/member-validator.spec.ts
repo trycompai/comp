@@ -1,10 +1,13 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { MemberValidator } from './member-validator';
 
 jest.mock('@db', () => ({
   db: {
     member: {
       findFirst: jest.fn(),
+    },
+    user: {
+      findMany: jest.fn(),
     },
   },
 }));
@@ -78,4 +81,83 @@ describe('MemberValidator.validateMemberExists — deactivated members', () => {
     expect(call.where.id).toBe('mem_1');
     expect(call.where.organizationId).toBe('org_1');
   });
+});
+
+describe('MemberValidator — membership in another organization', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('counts only active memberships elsewhere of users with no row here', async () => {
+    (mockedDb.member.findFirst as jest.Mock).mockResolvedValue({ id: 'm' });
+
+    await expect(
+      MemberValidator.belongsToOtherOrganization('usr_1', 'org_1'),
+    ).resolves.toBe(true);
+    expect(mockedDb.member.findFirst).toHaveBeenCalledWith({
+      where: {
+        userId: 'usr_1',
+        organizationId: { not: 'org_1' },
+        isActive: true,
+        deactivated: false,
+        user: { members: { none: { organizationId: 'org_1' } } },
+      },
+      select: { id: true },
+    });
+  });
+
+  it('refuses a user active in another organization', async () => {
+    (mockedDb.member.findFirst as jest.Mock).mockResolvedValue({ id: 'm' });
+
+    await expect(
+      MemberValidator.validateUserNotInOtherOrganization('usr_1', 'org_1'),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('accepts a user with no active membership elsewhere', async () => {
+    (mockedDb.member.findFirst as jest.Mock).mockResolvedValue(null);
+
+    await expect(
+      MemberValidator.validateUserNotInOtherOrganization('usr_1', 'org_1'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('matches invitees by email case-insensitively', async () => {
+    (mockedDb.user.findMany as jest.Mock).mockResolvedValue([
+      { id: 'usr_a', email: 'a@x.com' },
+    ]);
+    (mockedDb.member.findFirst as jest.Mock).mockResolvedValue({ id: 'm' });
+
+    await expect(
+      MemberValidator.emailBelongsToOtherOrganization('A@x.com', 'org_1'),
+    ).resolves.toBe(true);
+    expect(mockedDb.member.findFirst).toHaveBeenCalledWith({
+      where: {
+        userId: 'usr_a',
+        organizationId: { not: 'org_1' },
+        isActive: true,
+        deactivated: false,
+        user: { members: { none: { organizationId: 'org_1' } } },
+      },
+      select: { id: true },
+    });
+  });
+
+  it.each([
+    ['_', 'j_smith@acme.com', 'jxsmith@acme.com'],
+    ['%', 'a%@acme.com', 'abc@acme.com'],
+  ])(
+    'treats %s in the invitee email literally, not as a wildcard',
+    async (_char, email, lookalike) => {
+      (mockedDb.user.findMany as jest.Mock).mockResolvedValue([
+        { id: 'usr_lookalike', email: lookalike },
+      ]);
+      (mockedDb.member.findFirst as jest.Mock).mockResolvedValue({ id: 'm' });
+
+      await expect(
+        MemberValidator.emailBelongsToOtherOrganization(email, 'org_1'),
+      ).resolves.toBe(false);
+      expect(mockedDb.member.findFirst).not.toHaveBeenCalled();
+    },
+  );
 });

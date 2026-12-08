@@ -21,13 +21,13 @@ type TrainingVideoCompletion = EmployeeTrainingVideoCompletion & {
 
 interface EmployeeTrainingVideosProps {
   employee: Member & { user: User };
-  organization: Organization;
+  organization: Pick<Organization, 'id' | 'securityTrainingStepEnabled'>;
   trainingVideos: TrainingVideoCompletion[];
 }
 
 interface EmployeeHipaaTrainingProps {
   employee: Member & { user: User };
-  organization: Organization;
+  organization: Pick<Organization, 'id' | 'securityTrainingStepEnabled'>;
   hipaaCompletedAt: Date | null;
 }
 

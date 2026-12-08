@@ -19,6 +19,10 @@ jest.mock('@db', () => ({
       create: jest.fn(),
       update: jest.fn(),
       findMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+    finding: {
+      count: jest.fn(),
     },
     session: {
       delete: jest.fn(),
@@ -184,7 +188,7 @@ describe('DeviceAgentAuthService', () => {
         role: 'admin',
       });
       expect(mockDb.member.findMany).toHaveBeenCalledWith({
-        where: { userId: 'user-1', deactivated: false },
+        where: { userId: 'user-1', deactivated: false, isActive: true },
         include: {
           organization: { select: { id: true, name: true, slug: true } },
         },
@@ -211,6 +215,76 @@ describe('DeviceAgentAuthService', () => {
           dto: baseDto,
         }),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('requires an active membership (isActive and not deactivated)', async () => {
+      (mockDb.member.findFirst as jest.Mock).mockResolvedValue(null);
+
+      await expect(
+        service.registerDevice({
+          userId: 'user-1',
+          sessionId: 'ses-1',
+          dto: baseDto,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockDb.member.findFirst).toHaveBeenCalledWith({
+        where: {
+          userId: 'user-1',
+          organizationId: 'org-1',
+          deactivated: false,
+          isActive: true,
+        },
+      });
+      expect(mockDb.device.create).not.toHaveBeenCalled();
+    });
+
+    it('removes the new row and refuses when the member is deactivated mid-registration', async () => {
+      (mockDb.member.findFirst as jest.Mock)
+        .mockResolvedValueOnce({ id: 'member-1' })
+        .mockResolvedValueOnce(null);
+      (mockDb.device.findFirst as jest.Mock).mockResolvedValue(null);
+      (mockDb.device.create as jest.Mock).mockResolvedValue({
+        id: 'dev-1',
+        agentSessionId: null,
+      });
+      (mockDb.finding.count as jest.Mock).mockResolvedValue(0);
+
+      await expect(
+        service.registerDevice({
+          userId: 'user-1',
+          sessionId: 'ses-1',
+          dto: baseDto,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockDb.device.deleteMany).toHaveBeenCalledWith({
+        where: { id: 'dev-1', organizationId: 'org-1' },
+      });
+      expect(mockDb.device.update).not.toHaveBeenCalled();
+    });
+
+    it('keeps an existing device and refuses when the member is deactivated mid-registration', async () => {
+      (mockDb.member.findFirst as jest.Mock)
+        .mockResolvedValueOnce({ id: 'member-1' })
+        .mockResolvedValueOnce(null);
+      (mockDb.device.findFirst as jest.Mock).mockResolvedValue({
+        id: 'dev-existing',
+      });
+      (mockDb.device.update as jest.Mock).mockResolvedValue({
+        id: 'dev-existing',
+        agentSessionId: null,
+      });
+      (mockDb.finding.count as jest.Mock).mockResolvedValue(0);
+
+      await expect(
+        service.registerDevice({
+          userId: 'user-1',
+          sessionId: 'ses-1',
+          dto: baseDto,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockDb.device.create).not.toHaveBeenCalled();
+      expect(mockDb.device.deleteMany).not.toHaveBeenCalled();
+      expect(mockDb.device.update).toHaveBeenCalledTimes(1);
     });
 
     it('should create a new device without serial number', async () => {
@@ -915,6 +989,46 @@ describe('DeviceAgentAuthService', () => {
       await expect(
         service.getDeviceStatus({ userId: 'user-1', deviceId: 'dev-missing' }),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it('serves only active memberships', async () => {
+      (mockDb.device.findMany as jest.Mock).mockResolvedValue([]);
+      (mockDb.device.findFirst as jest.Mock).mockResolvedValue({ id: 'dev-1' });
+
+      await service.getDeviceStatus({ userId: 'user-1' });
+      await service.getDeviceStatus({ userId: 'user-1', deviceId: 'dev-1' });
+
+      const activeMember = {
+        member: { userId: 'user-1', deactivated: false, isActive: true },
+      };
+      expect(mockDb.device.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: activeMember }),
+      );
+      expect(mockDb.device.findFirst).toHaveBeenCalledWith({
+        where: { id: 'dev-1', ...activeMember },
+      });
+    });
+  });
+
+  describe('checkIn (inactive member)', () => {
+    it('does not find a device of an inactive member', async () => {
+      (mockDb.device.findFirst as jest.Mock).mockResolvedValue(null);
+
+      await expect(
+        service.checkIn({
+          userId: 'user-1',
+          sessionId: 'ses-1',
+          sessionDeviceAgent: true,
+          dto: { deviceId: 'dev-1', checks: [] },
+        }),
+      ).rejects.toThrow(NotFoundException);
+      expect(mockDb.device.findFirst).toHaveBeenCalledWith({
+        where: {
+          id: 'dev-1',
+          member: { userId: 'user-1', deactivated: false, isActive: true },
+        },
+      });
+      expect(mockDb.device.update).not.toHaveBeenCalled();
     });
   });
 });

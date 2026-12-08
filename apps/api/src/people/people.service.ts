@@ -34,6 +34,7 @@ import {
   notifyOwnerOfUnassignedItems,
 } from './utils/member-deactivation';
 import { checkAutoCompletePhases } from '../frameworks/frameworks-timeline.helper';
+import { cancelRemovedMemberInvitations } from './utils/cancel-removed-member-invitations';
 import { TimelinesService } from '../timelines/timelines.service';
 
 @Injectable()
@@ -196,6 +197,10 @@ export class PeopleService {
         createData.userId,
         organizationId,
       );
+      await MemberValidator.validateUserNotInOtherOrganization(
+        createData.userId,
+        organizationId,
+      );
 
       const member = await MemberQueries.createMember(
         organizationId,
@@ -263,6 +268,10 @@ export class PeopleService {
         try {
           await MemberValidator.validateUser(memberData.userId);
           await MemberValidator.validateUserNotMember(
+            memberData.userId,
+            organizationId,
+          );
+          await MemberValidator.validateUserNotInOtherOrganization(
             memberData.userId,
             organizationId,
           );
@@ -370,6 +379,19 @@ export class PeopleService {
         });
       }
 
+      const becomingInactive =
+        updateData.isActive === false &&
+        existingMember.isActive === true &&
+        existingMember.deactivated !== true;
+      const reassigningUser =
+        !!updateData.userId && updateData.userId !== existingMember.userId;
+      if (becomingInactive && reassigningUser) {
+        // The invitations canceled below are the CURRENT user's.
+        throw new BadRequestException(
+          'Cannot change userId and deactivate the member in the same request',
+        );
+      }
+
       // If userId is being updated, validate the new user
       if (updateData.userId && updateData.userId !== existingMember.userId) {
         await MemberValidator.validateUser(updateData.userId);
@@ -377,6 +399,10 @@ export class PeopleService {
           updateData.userId,
           organizationId,
           memberId,
+        );
+        await MemberValidator.validateUserNotInOtherOrganization(
+          updateData.userId,
+          organizationId,
         );
       }
 
@@ -418,11 +444,32 @@ export class PeopleService {
         }
       }
 
+      // A pending invitation to or from an Inactive member would reactivate
+      // them. Cancel before the flag write (a failure leaves them Active, so a
+      // retry resends isActive:false) and again after it.
+      const cancelDeactivatedInvitations = async () => {
+        if (!becomingInactive) return;
+        const user = await db.user.findUnique({
+          where: { id: existingMember.userId },
+          select: { email: true },
+        });
+        const emails = [user?.email ?? '', emailChange?.newEmail ?? ''];
+        for (const email of emails.filter(Boolean)) {
+          await cancelRemovedMemberInvitations({
+            organizationId,
+            userId: existingMember.userId,
+            email,
+          });
+        }
+      };
+      await cancelDeactivatedInvitations();
+
       const updatedMember = await MemberQueries.updateMember(
         memberId,
         organizationId,
         updateData,
       );
+      await cancelDeactivatedInvitations();
 
       if (emailChange) {
         // Fire-and-forget: notification latency/failure must not block the
@@ -499,6 +546,15 @@ export class PeopleService {
       throw new ForbiddenException('Cannot remove a platform admin');
     }
 
+    // Before any write: if this fails the member is untouched and a retry
+    // redoes the whole removal.
+    const removedIdentity = {
+      organizationId,
+      userId: member.userId,
+      email: member.user.email,
+    };
+    await cancelRemovedMemberInvitations(removedIdentity);
+
     const skipOffboarding = options?.skipOffboarding === true;
 
     const unassignedItems = skipOffboarding
@@ -523,6 +579,8 @@ export class PeopleService {
     // and better-auth's own revokeUserSessions internally calls the same deleteSessions operation.
     // The admin endpoint wrapper requires an authenticated admin session context we don't have.
     await db.session.deleteMany({ where: { userId: member.userId } });
+    // Again after the flag write, for one created in between.
+    await cancelRemovedMemberInvitations(removedIdentity);
 
     if (member.fleetDmLabelId) {
       try {
