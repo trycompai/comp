@@ -36,6 +36,7 @@ import {
 import { DeleteAutomationDialog } from '../../../../automation/[automationId]/components/AutomationSettingsDialogs';
 import { SchedulePicker } from '@/components/schedule-picker';
 import { useTaskAutomation } from '../../../../automation/[automationId]/hooks/use-task-automation';
+import { useCanExecuteAutomation } from '../../../../automation/[automationId]/lib/use-can-execute-automation';
 import { AutomationRunsCard } from '../../../../components/AutomationRunsCard';
 import { useAutomationRuns } from '../hooks/use-automation-runs';
 import { MetricsSection } from './MetricsSection';
@@ -72,6 +73,8 @@ export function AutomationOverview({
   const [descriptionValue, setDescriptionValue] = useState('');
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
   const [isTestingVersion, setIsTestingVersion] = useState(false);
+  // Testing or enabling runs the script against the org's secrets.
+  const canExecuteAutomation = useCanExecuteAutomation();
 
   const {
     automation: liveAutomation,
@@ -341,24 +344,26 @@ export function AutomationOverview({
                           </Text>
                         </div>
                       </HStack>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setSelectedVersion(v.version);
-                          handleTestVersion();
-                        }}
-                        disabled={isTestingVersion}
-                      >
-                        {isTesting ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <>
-                            <Play className="w-3.5 h-3.5 mr-1.5" />
-                            Test
-                          </>
-                        )}
-                      </Button>
+                      {canExecuteAutomation && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setSelectedVersion(v.version);
+                            handleTestVersion();
+                          }}
+                          disabled={isTestingVersion}
+                        >
+                          {isTesting ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <>
+                              <Play className="w-3.5 h-3.5 mr-1.5" />
+                              Test
+                            </>
+                          )}
+                        </Button>
+                      )}
                     </div>
                   );
                 })}
@@ -389,7 +394,8 @@ export function AutomationOverview({
                   <Switch
                     checked={automation.isEnabled}
                     onCheckedChange={handleToggleEnabled}
-                    disabled={isTogglingEnabled}
+                    // Turning it off stays open; turning it on needs secret:read.
+                    disabled={isTogglingEnabled || (!automation.isEnabled && !canExecuteAutomation)}
                   />
                 </HStack>
 

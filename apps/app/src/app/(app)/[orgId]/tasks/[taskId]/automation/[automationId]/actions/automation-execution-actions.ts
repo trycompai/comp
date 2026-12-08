@@ -6,6 +6,7 @@ import {
   AutomationAccessError,
   identifierSchema,
   requireAutomationAccess,
+  requireAutomationExecutePermission,
   requireAutomationPermission,
   scopeSchema,
 } from './automation-security';
@@ -16,7 +17,7 @@ const executionResultSchema = z.object({ runId: identifierSchema });
 
 export async function executeAutomationScript(data: z.infer<typeof executionSchema>) {
   try {
-    const organizationId = await requireAutomationPermission('update');
+    const organizationId = await requireAutomationExecutePermission();
     const input = executionSchema.parse(data);
     if (input.orgId !== organizationId) throw new AutomationAccessError();
     await requireAutomationAccess({

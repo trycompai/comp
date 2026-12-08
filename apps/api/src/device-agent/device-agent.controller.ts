@@ -16,6 +16,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBody,
   ApiOperation,
   ApiResponse,
   ApiSecurity,
@@ -35,6 +36,7 @@ import type { AuthContext as AuthContextType, AuthenticatedRequest } from '../au
 import { DeviceAgentAuthService } from './device-agent-auth.service';
 import { DeviceAgentService } from './device-agent.service';
 import { AuthCodeDto } from './dto/auth-code.dto';
+import { AuthConsentDto } from './dto/auth-consent.dto';
 import { CheckInDto } from './dto/check-in.dto';
 import { ExchangeCodeDto } from './dto/exchange-code.dto';
 import { RegisterDeviceDto } from './dto/register-device.dto';
@@ -43,6 +45,16 @@ import { DOWNLOAD_MAC_AGENT_RESPONSES } from './schemas/download-mac-agent.respo
 import { DOWNLOAD_WINDOWS_AGENT_RESPONSES } from './schemas/download-windows-agent.responses';
 import type { Response as ExpressResponse } from 'express';
 import type { Request as ExpressRequest } from 'express';
+
+/** The request's session credentials as Web API Headers, for better-auth. */
+function sessionHeaders(req: ExpressRequest): Headers {
+  const headers = new Headers();
+  const authHeader = req.headers['authorization'];
+  if (authHeader) headers.set('authorization', authHeader);
+  const cookieHeader = req.headers['cookie'];
+  if (cookieHeader) headers.set('cookie', cookieHeader);
+  return headers;
+}
 
 @ApiTags('Device Agent')
 @Controller({ path: 'device-agent', version: '1' })
@@ -115,21 +127,39 @@ export class DeviceAgentController {
 
   // --- Session-only endpoints (no org check) ---
 
+  @Post('auth-consent')
+  @UseGuards(HybridAuthGuard)
+  @SkipOrgCheck()
+  @ApiOperation({
+    summary: 'Confirm a device-agent sign-in',
+    description:
+      'Record that the signed-in user confirmed a device-agent sign-in. Returns a single-use consent token for POST /v1/device-agent/auth-code.',
+  })
+  @ApiBody({ type: AuthConsentDto })
+  async recordAuthConsent(
+    @Req() req: ExpressRequest,
+    @Body() dto: AuthConsentDto,
+  ) {
+    return this.deviceAgentAuthService.recordAuthConsent({
+      headers: sessionHeaders(req),
+      state: dto.state,
+      callbackPort: dto.callback_port,
+    });
+  }
+
   @Post('auth-code')
   @UseGuards(HybridAuthGuard)
   @SkipOrgCheck()
-  @ApiOperation({ summary: 'Create a device-agent auth code' })
+  @ApiOperation({
+    summary: 'Create a device-agent auth code',
+    description:
+      'Create a single-use device-agent auth code for a sign-in the user confirmed. Requires a consent token from POST /v1/device-agent/auth-consent.',
+  })
+  @ApiBody({ type: AuthCodeDto })
   async generateAuthCode(@Req() req: ExpressRequest, @Body() dto: AuthCodeDto) {
-    // Construct Web API Headers from Express IncomingHttpHeaders
-    const headers = new Headers();
-    const authHeader = req.headers['authorization'];
-    if (authHeader) headers.set('authorization', authHeader);
-    const cookieHeader = req.headers['cookie'];
-    if (cookieHeader) headers.set('cookie', cookieHeader);
-
     return this.deviceAgentAuthService.generateAuthCode({
-      headers,
-      state: dto.state,
+      headers: sessionHeaders(req),
+      consentToken: dto.consent_token,
     });
   }
 

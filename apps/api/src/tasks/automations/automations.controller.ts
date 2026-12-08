@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -17,12 +18,20 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
-import { OrganizationId } from '../../auth/auth-context.decorator';
+import {
+  AuthContext,
+  OrganizationId,
+} from '../../auth/auth-context.decorator';
 import { HybridAuthGuard } from '../../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../../auth/permission.guard';
-import { RequirePermission } from '../../auth/require-permission.decorator';
+import {
+  RequirePermission,
+  RequirePermissions,
+} from '../../auth/require-permission.decorator';
+import type { AuthContext as AuthContextType } from '../../auth/types';
 import { TasksService } from '../tasks.service';
 import { AutomationsService } from './automations.service';
+import { canReadSecrets } from './can-read-secrets';
 import { CreateVersionDto } from './dto/create-version.dto';
 import { UpdateAutomationDto } from './dto/update-automation.dto';
 import { AUTOMATION_OPERATIONS } from './schemas/automation-operations';
@@ -143,9 +152,22 @@ export class AutomationsController {
     @Param('taskId') taskId: string,
     @Param('automationId') automationId: string,
     @Body() updateAutomationDto: UpdateAutomationDto,
+    @AuthContext() authContext: AuthContextType,
   ) {
     // Verify task access first
     await this.tasksService.verifyTaskAccess(organizationId, taskId);
+
+    // Enabling schedules the latest version, and the executor hands that
+    // script `getSecret` over every org secret. Disabling and metadata edits
+    // start nothing, so they stay on task:update.
+    if (
+      updateAutomationDto.isEnabled === true &&
+      !(await canReadSecrets(authContext))
+    ) {
+      throw new ForbiddenException(
+        'Enabling an automation requires secret:read',
+      );
+    }
 
     return this.automationsService.update({
       organizationId,
@@ -270,7 +292,12 @@ export class AutomationsController {
   }
 
   @Post(':automationId/versions')
-  @RequirePermission('task', 'update')
+  // A published version runs on the schedule and can call `getSecret` for any
+  // org secret, so recording one requires secret:read as well.
+  @RequirePermissions([
+    { resource: 'task', actions: ['update'] },
+    { resource: 'secret', actions: ['read'] },
+  ])
   @ApiOperation({
     summary: 'Create a published version record for an automation',
   })

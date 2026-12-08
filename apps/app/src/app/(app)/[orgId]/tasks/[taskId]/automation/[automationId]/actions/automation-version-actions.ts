@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   AutomationAccessError,
   requireAutomationAccess,
+  requireAutomationExecutePermission,
   requireAutomationPermission,
   requireScriptKey,
   scopeSchema,
@@ -24,7 +25,8 @@ export async function publishAutomation(
   changelog?: string,
 ) {
   try {
-    const organizationId = await requireAutomationPermission('update');
+    // A published version runs on the schedule against every org secret.
+    const organizationId = await requireAutomationExecutePermission();
     const scope = scopeSchema.parse({ orgId, taskId, automationId });
     const parsedChangelog = z.string().optional().parse(changelog);
     if (scope.orgId !== organizationId) throw new AutomationAccessError();
@@ -105,7 +107,10 @@ export async function toggleAutomationEnabled(
   isEnabled: boolean,
 ) {
   try {
-    const organizationId = await requireAutomationPermission('update');
+    // Enabling schedules the script; turning it off starts nothing.
+    const organizationId = isEnabled
+      ? await requireAutomationExecutePermission()
+      : await requireAutomationPermission('update');
     await requireAutomationAccess({ organizationId, taskId, automationId });
     const response = await serverApi.patch(
       `/v1/tasks/${encodeURIComponent(taskId)}/automations/${encodeURIComponent(automationId)}`,

@@ -23,6 +23,18 @@ export class AutomationAccessError extends Error {
 }
 
 export async function requireAutomationPermission(action: 'read' | 'update') {
+  return requireAutomationPermissions({ task: [action] });
+}
+
+/**
+ * Running, publishing or enabling an automation hands its script `getSecret`
+ * over every secret in the organization, so it needs secret:read as well.
+ */
+export async function requireAutomationExecutePermission() {
+  return requireAutomationPermissions({ task: ['update'], secret: ['read'] });
+}
+
+async function requireAutomationPermissions(permission: Record<string, string[]>) {
   const requestHeaders = await headers();
   const session = await auth.api.getSession({ headers: requestHeaders });
   const organizationId = session?.session.activeOrganizationId;
@@ -37,9 +49,9 @@ export async function requireAutomationPermission(action: 'read' | 'update') {
   if (!member) throw new AutomationAccessError();
 
   // The API owns built-in and custom role permission resolution.
-  const body = { organizationId, permission: { task: [action] } };
-  const permission = await auth.api.hasPermission({ headers: requestHeaders, body });
-  if (!permission.success) throw new AutomationAccessError();
+  const body = { organizationId, permission };
+  const result = await auth.api.hasPermission({ headers: requestHeaders, body });
+  if (!result.success) throw new AutomationAccessError();
   return organizationId;
 }
 

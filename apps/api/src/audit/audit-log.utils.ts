@@ -2,6 +2,8 @@ import { AuditLogEntityType } from '@db';
 import { AuthenticatedRequest } from '../auth/types';
 import {
   COMMENT_ENTITY_TYPE_MAP,
+  FILE_PAYLOAD_KEYS,
+  MAX_AUDIT_STRING_LENGTH,
   MEMBER_REF_FIELDS,
   SENSITIVE_KEYS,
   SENSITIVE_KEY_PATTERN,
@@ -333,8 +335,30 @@ function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEYS.has(key) || SENSITIVE_KEY_PATTERN.test(key);
 }
 
+function truncateString(value: string): string {
+  if (value.length <= MAX_AUDIT_STRING_LENGTH) return value;
+  return `${value.slice(0, MAX_AUDIT_STRING_LENGTH)}… [truncated, ${value.length} characters]`;
+}
+
+/**
+ * Bounds a value stored whole in an audit change: long strings are truncated
+ * and an object or array longer than the limit once serialized is replaced by
+ * a size note.
+ */
+export function boundAuditValue(value: unknown): unknown {
+  if (typeof value === 'string') return truncateString(value);
+  if (!value || typeof value !== 'object' || value instanceof Date) {
+    return value;
+  }
+  const length = JSON.stringify(value)?.length ?? 0;
+  return length > MAX_AUDIT_STRING_LENGTH
+    ? `[omitted, ${length} characters]`
+    : value;
+}
+
 function sanitizeValue(key: string, value: unknown): unknown {
   if (isSensitiveKey(key)) return '[REDACTED]';
+  if (typeof value === 'string') return truncateString(value);
   if (value instanceof Date) return value.toISOString();
   // Arrays are logged rather than summarized, so a secret in a generically-named
   // field inside an array element (e.g. `extraFields: [{ label, value }]`) would
@@ -347,6 +371,7 @@ function sanitizeValue(key: string, value: unknown): unknown {
 }
 
 function summarizeArrayItem(item: unknown): unknown {
+  if (typeof item === 'string') return truncateString(item);
   if (item instanceof Date) return item.toISOString();
   if (item && typeof item === 'object') return '[Object]';
   return item;
@@ -360,6 +385,7 @@ export function buildChanges(
   const changes: ChangesRecord = {};
 
   for (const [key, newValue] of Object.entries(body)) {
+    if (FILE_PAYLOAD_KEYS.has(key)) continue;
     const previousRaw = previousValues?.[key];
 
     if (previousValues && String(previousRaw) === String(newValue)) continue;
@@ -371,8 +397,12 @@ export function buildChanges(
       const prevName = prevId ? memberNames[prevId] : null;
       const newName = newId ? memberNames[newId] : null;
       changes[displayLabel] = {
-        previous: prevName ? `${prevName} (${prevId})` : 'Unassigned',
-        current: newName ? `${newName} (${newId})` : 'Unassigned',
+        previous: prevName
+          ? truncateString(`${prevName} (${prevId})`)
+          : 'Unassigned',
+        current: newName
+          ? truncateString(`${newName} (${newId})`)
+          : 'Unassigned',
       };
       continue;
     }

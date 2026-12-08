@@ -9,7 +9,12 @@ import { MemberQueries } from './utils/member-queries';
 jest.mock('@db', () => ({
   Prisma: { PrismaClientKnownRequestError: class extends Error {} },
   db: {
-    member: { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn() },
+    member: {
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      update: jest.fn(),
+      count: jest.fn(),
+    },
     task: { findMany: jest.fn(), updateMany: jest.fn() },
     policy: { findMany: jest.fn(), updateMany: jest.fn() },
     risk: { findMany: jest.fn(), updateMany: jest.fn() },

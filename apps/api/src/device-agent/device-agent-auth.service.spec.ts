@@ -75,38 +75,104 @@ describe('DeviceAgentAuthService', () => {
     jest.clearAllMocks();
   });
 
-  describe('generateAuthCode', () => {
-    it('should generate an auth code and store it in KV', async () => {
-      (mockAuth.api.getSession as unknown as jest.Mock).mockResolvedValue({
-        user: { id: 'user-1' },
+  describe('device sign-in consent and auth code', () => {
+    const headers = new Headers({ cookie: 'session=abc' });
+    const signInAs = (userId: string | null) =>
+      (mockAuth.api.getSession as unknown as jest.Mock).mockResolvedValue(
+        userId ? { user: { id: userId }, session: { id: 'ses_web' } } : null,
+      );
+
+    it('records consent as a short-lived single-use token bound to the user and flow', async () => {
+      signInAs('user-1');
+
+      const { consent_token } = await service.recordAuthConsent({
+        headers,
+        state: 'agent-state',
+        callbackPort: 54321,
       });
 
-      const headers = new Headers();
-      headers.set('cookie', 'session=abc');
+      expect(consent_token).toHaveLength(64);
+      expect(mockKv.set).toHaveBeenCalledWith(
+        `device-auth-consent:${consent_token}`,
+        expect.objectContaining({
+          userId: 'user-1',
+          state: 'agent-state',
+          callbackPort: 54321,
+        }),
+        { ex: 60 },
+      );
+    });
+
+    it('issues a code for the consented flow and consumes the consent', async () => {
+      signInAs('user-1');
+      (mockKv.getdel as jest.Mock).mockResolvedValueOnce({
+        userId: 'user-1',
+        state: 'agent-state',
+        callbackPort: 54321,
+        createdAt: Date.now(),
+      });
 
       const result = await service.generateAuthCode({
         headers,
-        state: 'test-state',
+        consentToken: 'consent-1',
       });
 
-      expect(result.code).toHaveLength(64); // 32 bytes hex
+      expect(mockKv.getdel).toHaveBeenCalledWith(
+        'device-auth-consent:consent-1',
+      );
+      expect(result).toEqual({
+        code: expect.stringMatching(/^[0-9a-f]{64}$/),
+        state: 'agent-state',
+        callback_port: 54321,
+      });
       expect(mockKv.set).toHaveBeenCalledWith(
-        expect.stringMatching(/^device-auth:/),
-        expect.objectContaining({
-          userId: 'user-1',
-          state: 'test-state',
-        }),
+        `device-auth:${result.code}`,
+        expect.objectContaining({ userId: 'user-1', state: 'agent-state' }),
         { ex: 120 },
       );
     });
 
-    it('should throw UnauthorizedException if no session', async () => {
-      (mockAuth.api.getSession as unknown as jest.Mock).mockResolvedValue(null);
+    // A link visit makes the browser send the cookie but cannot produce a
+    // consent token; that alone must never mint a login.
+    it('refuses a credentialed request without a recorded consent', async () => {
+      signInAs('user-1');
+      (mockKv.getdel as jest.Mock).mockResolvedValueOnce(null);
 
-      const headers = new Headers();
       await expect(
-        service.generateAuthCode({ headers, state: 'test-state' }),
+        service.generateAuthCode({ headers, consentToken: 'made-up' }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockKv.set).not.toHaveBeenCalled();
+    });
+
+    it("refuses another user's consent token", async () => {
+      signInAs('user-2');
+      (mockKv.getdel as jest.Mock).mockResolvedValueOnce({
+        userId: 'user-1',
+        state: 'agent-state',
+        callbackPort: 54321,
+        createdAt: Date.now(),
+      });
+
+      await expect(
+        service.generateAuthCode({ headers, consentToken: 'consent-1' }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockKv.set).not.toHaveBeenCalled();
+    });
+
+    it('requires a session for both steps', async () => {
+      signInAs(null);
+
+      await expect(
+        service.recordAuthConsent({
+          headers,
+          state: 'agent-state',
+          callbackPort: 54321,
+        }),
       ).rejects.toThrow(UnauthorizedException);
+      await expect(
+        service.generateAuthCode({ headers, consentToken: 'consent-1' }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(mockKv.getdel).not.toHaveBeenCalled();
     });
   });
 

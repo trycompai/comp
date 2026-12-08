@@ -21,6 +21,7 @@ import {
 import {
   type AuditContextOverride,
   type ChangesRecord,
+  boundAuditValue,
   buildChanges,
   buildDescription,
   extractActionDescription,
@@ -237,7 +238,12 @@ export class AuditLogInterceptor implements NestInterceptor {
                   : 'reason';
                 changes =
                   note && typeof note === 'string'
-                    ? { [noteLabel]: { previous: null, current: note } }
+                    ? {
+                        [noteLabel]: {
+                          previous: null,
+                          current: boundAuditValue(note),
+                        },
+                      }
                     : null;
               } else if (isAttachmentAction) {
                 // For attachments, show file details in the expandable section

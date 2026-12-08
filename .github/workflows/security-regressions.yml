@@ -79,6 +79,12 @@ jobs:
           src/auth/api-key.service.spec.ts
           src/people
           src/tasks/automations
+          src/audit/audit-log.query.spec.ts
+          src/audit/audit-log.redaction.spec.ts
+          src/audit/audit-log.controller.spec.ts
+          src/device-agent
+          src/policies/policy-read-access.spec.ts
+          src/policies/published-policy-pdf.spec.ts
           src/trust-portal
           src/email/trigger-email.spec.ts
           src/trigger/trust-portal/process-access-submission.spec.ts
@@ -120,6 +126,9 @@ jobs:
           src/trigger/tasks/cloud-security/remediate-batch-helpers.test.ts
           'src/app/(app)/[orgId]/tasks/[taskId]/automation/[automationId]/actions'
           'src/app/(app)/[orgId]/tasks/[taskId]/automation/[automationId]/hooks'
+          'src/app/(app)/[orgId]/tasks/[taskId]/automation/[automationId]/lib/use-can-execute-automation.test.tsx'
+          'src/app/(app)/onboarding/actions/cancel-onboarding.test.ts'
+          'src/app/api/policies/[policyId]/chat/route.test.ts'
           src/actions/trigger/heal-access-token.test.ts
           src/utils/auth.permissions.test.ts
           'src/app/(public)/oauth/consent'
@@ -149,6 +158,11 @@ jobs:
           src/lib/portal-policy-security.test.ts
           src/app/api/download-agent/utils.test.ts
           src/app/api/portal/complete-training/route.test.ts
+          'src/app/(public)/auth/device-callback/page.test.tsx'
+          src/app/lib/device-sign-in-code.test.ts
+      - name: Device agent sign-in regressions
+        working-directory: packages/device-agent
+        run: bunx vitest run src/main/sign-in-code.spec.ts src/main/auth-callback.spec.ts && bun run typecheck
       - name: Unsubscribe signing regressions
         working-directory: packages/email
         run: bunx vitest run lib/unsubscribe.test.ts

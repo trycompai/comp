@@ -34,6 +34,20 @@ export const SENSITIVE_KEY_PATTERN =
   /secret|password|passphrase|credential|token|api[_-]?key|private[_-]?key|totp|access[_-]?key/i;
 
 /**
+ * Body fields that carry file bytes (base64 upload payloads). They are left out
+ * of the audit log entirely; the file name and type sent alongside them still
+ * identify the file. Reading audit logs needs only `app:read`, so stored bytes
+ * would bypass the read permission of the resource the file belongs to.
+ */
+export const FILE_PAYLOAD_KEYS = new Set(['fileData']);
+
+/**
+ * Longest string value stored in an audit change. Longer values are truncated,
+ * so an unrecognized payload field can never land in the log whole.
+ */
+export const MAX_AUDIT_STRING_LENGTH = 2_000;
+
+/**
  * Resources whose request body must never be diffed into the audit log at all —
  * the field carrying the secret is generically named (e.g. the secret manager's
  * `value`) so key-based redaction can't catch it, and reading audit logs needs

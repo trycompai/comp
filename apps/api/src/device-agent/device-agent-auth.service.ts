@@ -24,6 +24,13 @@ interface StoredAuthCode {
   createdAt: number;
 }
 
+interface StoredAuthConsent {
+  userId: string;
+  state: string;
+  callbackPort: number;
+  createdAt: number;
+}
+
 const CHECK_TYPE_TO_FIELD: Record<string, string> = {
   disk_encryption: 'diskEncryptionEnabled',
   antivirus: 'antivirusEnabled',
@@ -35,32 +42,78 @@ const CHECK_TYPE_TO_FIELD: Record<string, string> = {
 export class DeviceAgentAuthService {
   private readonly logger = new Logger(DeviceAgentAuthService.name);
 
-  async generateAuthCode({
+  /**
+   * Records that the signed-in user confirmed a device sign-in on the portal.
+   *
+   * A code is a full login, so it is never issued on a credentialed request
+   * alone: a page load or link visit must not be enough. The portal calls this
+   * only from its explicit "Authorize" action, and `generateAuthCode` only
+   * honours the single-use token it returns.
+   */
+  async recordAuthConsent({
     headers,
     state,
+    callbackPort,
   }: {
     headers: Headers;
     state: string;
+    callbackPort: number;
   }) {
-    const session = await auth.api.getSession({ headers });
+    const userId = await this.requireSessionUserId(headers);
+    const consentToken = randomBytes(32).toString('hex');
 
-    if (!session?.user) {
-      throw new UnauthorizedException('No active session');
+    await deviceAgentRedisClient.set(
+      `device-auth-consent:${consentToken}`,
+      { userId, state, callbackPort, createdAt: Date.now() },
+      { ex: 60 },
+    );
+
+    return { consent_token: consentToken };
+  }
+
+  async generateAuthCode({
+    headers,
+    consentToken,
+  }: {
+    headers: Headers;
+    consentToken: string;
+  }) {
+    const userId = await this.requireSessionUserId(headers);
+    const consent = await deviceAgentRedisClient.getdel<StoredAuthConsent>(
+      `device-auth-consent:${consentToken}`,
+    );
+
+    if (!consent || consent.userId !== userId) {
+      throw new ForbiddenException(
+        'Device sign-in was not confirmed. Please try signing in again from the Comp AI agent.',
+      );
     }
 
     const code = randomBytes(32).toString('hex');
 
     await deviceAgentRedisClient.set(
       `device-auth:${code}`,
-      {
-        userId: session.user.id,
-        state,
-        createdAt: Date.now(),
-      },
+      { userId, state: consent.state, createdAt: Date.now() },
       { ex: 120 },
     );
 
-    return { code };
+    // The portal redirects to these, so the code only goes to the flow the
+    // user confirmed.
+    return {
+      code,
+      state: consent.state,
+      callback_port: consent.callbackPort,
+    };
+  }
+
+  private async requireSessionUserId(headers: Headers): Promise<string> {
+    const session = await auth.api.getSession({ headers });
+
+    if (!session?.user) {
+      throw new UnauthorizedException('No active session');
+    }
+
+    return session.user.id;
   }
 
   async exchangeCode({ code }: { code: string }) {

@@ -1,5 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { deviceSignInCode, setPendingSignInCode } from './sign-in-code';
+import { parseAuthCallback } from './auth-callback';
 import { dialog, shell } from 'electron';
 import { AGENT_VERSION, API_ROUTES } from '../shared/constants';
 import type {
@@ -35,11 +37,14 @@ export async function performLogin(deviceInfo: DeviceInfo): Promise<StoredAuth |
     // Open the portal auth page in the system browser
     const authUrl = `${portalUrl}/auth?device_auth=true&callback_port=${port}&state=${state}`;
     log(`Opening system browser for login: ${authUrl}`);
+    // The portal asks the user to compare its code with this one before authorizing.
+    setPendingSignInCode(deviceSignInCode({ state, callbackPort: port }));
     await shell.openExternal(authUrl);
 
     // Wait for the auth code from the browser redirect
     log('Waiting for auth callback from browser...');
     const code = await codePromise;
+    setPendingSignInCode(null);
 
     if (!code) {
       log('Login timed out or was cancelled', 'WARN');
@@ -91,6 +96,7 @@ export async function performLogin(deviceInfo: DeviceInfo): Promise<StoredAuth |
     });
     return null;
   } finally {
+    setPendingSignInCode(null);
     if (server) {
       server.close();
       log('Callback server shut down');
@@ -120,21 +126,20 @@ function startCallbackServer(
         return;
       }
 
-      const code = url.searchParams.get('code');
-      const state = url.searchParams.get('state');
+      const result = parseAuthCallback({ url, expectedState });
 
-      // Validate state to prevent CSRF
-      if (state !== expectedState) {
-        log(`State mismatch: expected=${expectedState}, got=${state}`, 'ERROR');
+      if (result.kind === 'invalid') {
+        log(`Rejected auth callback: ${result.message}`, 'ERROR');
         res.writeHead(400, { 'Content-Type': 'text/html' });
-        res.end(errorPage('Invalid request. Please try signing in again.'));
-        resolveCode(null);
+        res.end(errorPage(result.message));
+        if (result.endsFlow) resolveCode(null);
         return;
       }
 
-      if (!code) {
-        res.writeHead(400, { 'Content-Type': 'text/html' });
-        res.end(errorPage('Missing authorization code. Please try signing in again.'));
+      if (result.kind === 'cancelled') {
+        log('Sign-in cancelled in the browser');
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(errorPage('Sign-in cancelled. You can close this tab.'));
         resolveCode(null);
         return;
       }
@@ -142,7 +147,7 @@ function startCallbackServer(
       // Success - send a nice page to the browser
       res.writeHead(200, { 'Content-Type': 'text/html' });
       res.end(successPage());
-      resolveCode(code);
+      resolveCode(result.code);
     });
 
     // Bind to localhost only (127.0.0.1), port 0 for OS-assigned port

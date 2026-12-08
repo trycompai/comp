@@ -33,6 +33,8 @@ import {
   ApiExtraModels,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '../app/s3';
 import { openai } from '@ai-sdk/openai';
 import { streamText, convertToModelMessages, type UIMessage } from 'ai';
 import { db } from '@db';
@@ -86,6 +88,15 @@ import {
   UPDATE_VERSION_CONTENT_RESPONSES,
 } from './schemas/version-responses';
 import { PolicyResponseDto } from './dto/policy-responses.dto';
+import {
+  PolicyReadAccessGuard,
+  PolicyReadIds,
+  PolicyReadVersions,
+} from './policy-read-access.guard';
+import {
+  publishedPdfUrl,
+  publishedPolicyFields,
+} from './published-policy-fields';
 
 function parsePolicyIdsParam(
   raw: string | string[] | undefined,
@@ -106,7 +117,7 @@ function parsePolicyIdsParam(
 @ApiTags('Policies')
 @ApiExtraModels(PolicyResponseDto)
 @Controller({ path: 'policies', version: '1' })
-@UseGuards(HybridAuthGuard, PermissionGuard)
+@UseGuards(HybridAuthGuard, PermissionGuard, PolicyReadAccessGuard)
 @ApiSecurity('apikey')
 @ApiHeader({
   name: 'X-Organization-Id',
@@ -145,11 +156,13 @@ export class PoliciesController {
     @AuthContext() authContext: AuthContextType,
     @Query('excludeContent') excludeContent?: string,
     @Query('includeArchived') includeArchived?: string,
+    @PolicyReadIds() readablePolicyIds?: string[],
   ) {
     const policies = await this.policiesService.findAll({
       organizationId,
       excludeContent: excludeContent === 'true',
       includeArchived: includeArchived === 'true',
+      readablePolicyIds,
     });
 
     return {
@@ -216,12 +229,17 @@ export class PoliciesController {
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
     @Query('policyIds') policyIdsParam?: string | string[],
+    @PolicyReadIds() readablePolicyIds?: string[],
   ) {
     const policyIds = parsePolicyIdsParam(policyIdsParam);
 
     const result = await this.policiesService.downloadAllPoliciesPdf(
       organizationId,
-      policyIds,
+      readablePolicyIds === undefined
+        ? policyIds
+        : readablePolicyIds.filter(
+            (id) => !policyIds || policyIds.includes(id),
+          ),
     );
 
     return {
@@ -492,6 +510,7 @@ export class PoliciesController {
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
     @Query('versionId') versionId?: string,
+    @PolicyReadIds() readablePolicyIds?: string[],
   ) {
     // Find the PDF URL from version or policy
     let pdfUrl: string | null = null;
@@ -513,9 +532,11 @@ export class PoliciesController {
     if (!pdfUrl) {
       const policy = await db.policy.findFirst({
         where: { id, organizationId, archivedAt: null, isArchived: false },
-        select: { pdfUrl: true },
+        select: { pdfUrl: true, currentVersion: { select: { pdfUrl: true } } },
       });
-      pdfUrl = policy?.pdfUrl ?? null;
+      if (!policy) pdfUrl = null;
+      else if (readablePolicyIds !== undefined) pdfUrl = publishedPdfUrl(policy);
+      else pdfUrl = policy.pdfUrl;
     }
 
     if (!pdfUrl) {
@@ -532,8 +553,6 @@ export class PoliciesController {
     }
 
     // Generate signed URL
-    const { S3Client, GetObjectCommand } = await import('@aws-sdk/client-s3');
-    const { getSignedUrl } = await import('../app/s3.js');
     const bucketName = process.env.APP_AWS_BUCKET_NAME;
 
     if (!bucketName) {
@@ -925,6 +944,7 @@ export class PoliciesController {
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
     @Query('versionId') versionId?: string,
+    @PolicyReadIds() readablePolicyIds?: string[],
   ) {
     let pdfUrl: string | null = null;
 
@@ -938,14 +958,14 @@ export class PoliciesController {
     if (!pdfUrl) {
       const policy = await db.policy.findFirst({
         where: { id, organizationId, archivedAt: null },
-        select: { pdfUrl: true },
+        select: { pdfUrl: true, currentVersion: { select: { pdfUrl: true } } },
       });
-      pdfUrl = policy?.pdfUrl ?? null;
+      if (!policy) pdfUrl = null;
+      else if (readablePolicyIds !== undefined) pdfUrl = publishedPdfUrl(policy);
+      else pdfUrl = policy.pdfUrl;
     }
     if (!pdfUrl) return { url: null };
 
-    const { S3Client, GetObjectCommand } = await import('@aws-sdk/client-s3');
-    const { getSignedUrl } = await import('../app/s3.js');
     const bucketName = process.env.APP_AWS_BUCKET_NAME;
     if (!bucketName) return { url: null };
 
@@ -1054,11 +1074,15 @@ export class PoliciesController {
     @Param('id') id: string,
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
+    @PolicyReadIds() readablePolicyIds?: string[],
   ) {
     const policy = await this.policiesService.findById(id, organizationId);
 
     return {
       ...policy,
+      ...(readablePolicyIds === undefined
+        ? {}
+        : publishedPolicyFields({ policy })),
       authType: authContext.authType,
       ...(authContext.userId && {
         authenticatedUser: {
@@ -1169,11 +1193,21 @@ export class PoliciesController {
     @Param('id') id: string,
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
+    @PolicyReadVersions() readableVersionIds?: string[],
   ) {
     const data = await this.policiesService.getVersions(id, organizationId);
 
     return {
-      data,
+      data:
+        readableVersionIds === undefined
+          ? data
+          : {
+              ...data,
+              pendingVersionId: null,
+              versions: data.versions.filter(({ id: versionId }) =>
+                readableVersionIds.includes(versionId),
+              ),
+            },
       authType: authContext.authType,
       ...(authContext.userId && {
         authenticatedUser: {
@@ -1198,6 +1232,7 @@ export class PoliciesController {
     @Param('versionId') versionId: string,
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
+    @PolicyReadVersions() readableVersionIds?: string[],
   ) {
     const data = await this.policiesService.getVersionById(
       id,
@@ -1206,7 +1241,10 @@ export class PoliciesController {
     );
 
     return {
-      data,
+      data:
+        readableVersionIds === undefined
+          ? data
+          : { ...data, pendingVersionId: null },
       authType: authContext.authType,
       ...(authContext.userId && {
         authenticatedUser: {
