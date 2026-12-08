@@ -189,8 +189,13 @@ export class CommentsPermissionGuard implements CanActivate {
 
     // Spell the union-typed body out so zod 4 inside better-auth doesn't
     // reject the missing `permission` discriminator. Same gotcha as the
-    // standard PermissionGuard.
-    const body = { permissions, permission: undefined };
+    // standard PermissionGuard. organizationId: check roles in the request's
+    // validated organization, not the session's active one.
+    const body = {
+      permissions,
+      permission: undefined,
+      organizationId: request.organizationId || undefined,
+    };
     const result = await auth.api.hasPermission({ headers, body });
     return result.success === true;
   }

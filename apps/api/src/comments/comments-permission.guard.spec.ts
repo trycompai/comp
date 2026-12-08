@@ -101,6 +101,25 @@ describe('CommentsPermissionGuard', () => {
     );
   });
 
+  it('checks roles in the organization the request acts on', async () => {
+    hasPermissionMock.mockResolvedValueOnce({ success: true });
+    const guard = new CommentsPermissionGuard(
+      reflectorWith('task', 'update'),
+    );
+    const context = makeContext({
+      method: 'POST',
+      organizationId: 'org_from_page_url',
+      body: { entityType: 'task' },
+      headers: { cookie: 'session=abc' },
+    });
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(hasPermissionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({ organizationId: 'org_from_page_url' }),
+      }),
+    );
+  });
+
   it('resolves entityType from GET query and checks finding:read when finding', async () => {
     hasPermissionMock.mockResolvedValueOnce({ success: true });
     const guard = new CommentsPermissionGuard(reflectorWith('task', 'read'));
