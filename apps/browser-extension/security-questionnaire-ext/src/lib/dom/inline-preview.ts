@@ -1,4 +1,8 @@
 import type { QuestionQueueItem } from '../types';
+import { bindVisibleDecision, type VisibleDecisionGuard } from './visible-decision';
+
+const INSERT_REFUSED_NOTICE =
+  'Insert this answer from the Comp side panel. The Insert button was not visible long enough.';
 
 interface InlinePreviewActions {
   onInsert(answer: string): void;
@@ -10,15 +14,28 @@ export class InlinePreview {
   private host: HTMLElement;
   private shadow: ShadowRoot;
   private draftAnswer = '';
+  private insertGuard: VisibleDecisionGuard | null = null;
 
   constructor(private anchor: HTMLElement) {
     this.host = document.createElement('div');
     this.host.dataset.compSqRoot = 'true';
     document.body.appendChild(this.host);
-    this.shadow = this.host.attachShadow({ mode: 'open' });
+    // Closed so page script cannot read the drafted answer or press controls.
+    this.shadow = this.host.attachShadow({ mode: 'closed' });
+  }
+
+  showNotice(title: string, message: string): void {
+    this.resetGuard();
+    this.shadow.innerHTML = this.wrap(`
+      <div class="head"><strong>${escapeHtml(title)}</strong><button class="icon" data-action="dismiss" aria-label="Dismiss">×</button></div>
+      <p class="muted">${escapeHtml(message)}</p>
+    `);
+    this.position();
+    this.bindDismiss(() => undefined);
   }
 
   showLoading(question: string): void {
+    this.resetGuard();
     this.shadow.innerHTML = this.wrap(`
       <div class="head">
         <strong>Suggested answer</strong>
@@ -32,6 +49,7 @@ export class InlinePreview {
   }
 
   showResult(item: QuestionQueueItem, actions: InlinePreviewActions): void {
+    this.resetGuard();
     this.draftAnswer = item.answer ?? '';
     if (item.status === 'flagged' || !item.answer) {
       this.shadow.innerHTML = this.wrap(`
@@ -59,6 +77,7 @@ export class InlinePreview {
       <div class="question"><span>Q.</span>${escapeHtml(item.question)}</div>
       <textarea aria-label="Generated answer">${escapeHtml(item.answer)}</textarea>
       <div class="sources">Sources · ${item.sources.length}</div>
+      <p class="muted" data-role="notice" hidden></p>
       <div class="foot">
         <button class="secondary" data-action="regenerate">Regenerate</button>
         <button class="secondary" data-action="dismiss">Dismiss</button>
@@ -73,14 +92,33 @@ export class InlinePreview {
     });
     this.shadow
       .querySelector('[data-action="regenerate"]')
-      ?.addEventListener('click', actions.onRegenerate);
-    this.shadow.querySelector('[data-action="insert"]')?.addEventListener('click', () => {
-      actions.onInsert(this.draftAnswer);
+      ?.addEventListener('click', (event) => {
+        if (event.isTrusted) actions.onRegenerate();
+      });
+    const insertButton = this.shadow.querySelector('[data-action="insert"]');
+    if (!insertButton) return;
+    this.insertGuard = bindVisibleDecision({
+      element: insertButton,
+      onAccept: () => actions.onInsert(this.draftAnswer),
+      onRefuse: () => this.showInlineNotice(INSERT_REFUSED_NOTICE),
     });
   }
 
   close(): void {
+    this.resetGuard();
     this.host.remove();
+  }
+
+  private resetGuard(): void {
+    this.insertGuard?.disconnect();
+    this.insertGuard = null;
+  }
+
+  private showInlineNotice(message: string): void {
+    const notice = this.shadow.querySelector('[data-role="notice"]');
+    if (!(notice instanceof HTMLElement)) return;
+    notice.textContent = message;
+    notice.hidden = false;
   }
 
   private wrap(body: string): string {
@@ -89,7 +127,8 @@ export class InlinePreview {
 
   private bindDismiss(onDismiss: () => void): void {
     this.shadow.querySelectorAll('[data-action="dismiss"]').forEach((button) => {
-      button.addEventListener('click', () => {
+      button.addEventListener('click', (event) => {
+        if (!event.isTrusted) return;
         this.close();
         onDismiss();
       });
@@ -256,10 +295,6 @@ const previewStyles = `
 `;
 
 function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+  const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return value.replace(/[&<>"']/g, (char) => entities[char] ?? char);
 }

@@ -33,11 +33,17 @@ import {
   getQueueSurface,
   shouldResetQueueForUrl,
 } from './queue-scope';
-import { loadTabQueue, saveTabQueue } from './queue-store';
+import { clearTabQueue, loadTabQueue, saveTabQueue } from './queue-store';
+import { readTabUrl } from './tab-scope';
+import { boundDetectedQuestions } from '../question-bounds';
+
+const EXTENSION_PAGE_ONLY_ERROR = 'Open the Comp side panel to do this.';
 
 export async function handleBackgroundRequest(params: {
   request: BackgroundRequest;
   senderTabId: number | null;
+  /** True only for the side panel or popup, never for a content script. */
+  senderIsExtensionPage: boolean;
 }): Promise<BackgroundResponse> {
   const { request } = params;
   if (request.type === 'comp:get-auth-state') {
@@ -55,6 +61,11 @@ export async function handleBackgroundRequest(params: {
     return switchOrg(request.organizationId, 'tabId' in request ? request.tabId : null);
   }
   if (request.type === 'comp:confirm-domain') {
+    // A domain is approved only from extension-owned UI that the visited page
+    // cannot draw over or click for the user.
+    if (!params.senderIsExtensionPage) {
+      return { ok: false, error: EXTENSION_PAGE_ONLY_ERROR };
+    }
     await setConfirmedDomain(request);
     return { ok: true };
   }
@@ -93,6 +104,9 @@ export async function handleBackgroundRequest(params: {
     return getPanelState(request.tabId, request.url, request.host);
   }
   if (request.type === 'comp:generate-answer') {
+    if (!params.senderIsExtensionPage) {
+      return { ok: false, error: EXTENSION_PAGE_ONLY_ERROR };
+    }
     return generateLegacyAnswer(request);
   }
   return handleQueueAction(request);
@@ -124,16 +138,18 @@ async function syncQuestions(params: {
 
   const organizationId = await getSelectedOrganizationId();
   const current = await loadTabQueue(tabId);
+  const isNewScope = shouldResetQueueForUrl({ queue: current, url: params.request.url });
+  // Drop the old page's queue before saving the new one, so a failed save
+  // cannot leave it usable.
+  if (isNewScope) await clearTabQueue(tabId);
   const queue = syncDetectedQuestions({
-    queue: shouldResetQueueForUrl({ queue: current, url: params.request.url })
-      ? null
-      : current,
+    queue: isNewScope ? null : current,
     tabId,
     url: params.request.url,
     host: params.request.host,
     surface: params.request.surface,
     organizationId,
-    questions: params.request.questions,
+    questions: boundDetectedQuestions(params.request.questions),
     sheetMapping: params.request.sheetMapping,
   });
   await saveQueueAndNotify(queue);
@@ -146,7 +162,15 @@ async function getPanelState(
   host?: string,
 ): Promise<BackgroundResponse> {
   const auth = await getExtensionAuthState();
-  const queue = await loadOrCreateQueue({ tabId, auth, url, host });
+  // Without a URL from the panel, use the browser's view of the tab so the
+  // panel never shows a queue for a page the tab no longer shows.
+  const currentUrl = url ?? (await readTabUrl(tabId)) ?? undefined;
+  const queue = await loadOrCreateQueue({
+    tabId,
+    auth,
+    url: currentUrl,
+    host: url ? host : undefined,
+  });
   const detectionEnabled = await getDetectionEnabled(queue.host);
   return { ok: true, panelState: { auth, queue, detectionEnabled } };
 }

@@ -1,8 +1,9 @@
 import { browser } from 'wxt/browser';
-import { sendWithDomainConfirmation } from '../lib/dom/content-messaging';
+import { findElementByAttributeValue } from '../lib/dom/attribute-lookup';
+import { flashField, insertCheckedAnswers } from '../lib/dom/checked-insert';
+import { sendRequiringConfirmedDomain, SidePanelConfirmationRequiredError } from '../lib/dom/content-messaging';
 import { contentStyles } from '../lib/dom/content-styles';
 import { detectQuestionFields, type FieldCandidate, type WritableField } from '../lib/dom/field-detection';
-import { insertAnswerIntoField } from '../lib/dom/field-actions';
 import { createInlineButtonHost, setInlineButtonState } from '../lib/dom/inline-button';
 import { InlinePreview } from '../lib/dom/inline-preview';
 import { getPageSurface, shouldSkipQuestionnaireInjection } from '../lib/dom/page-surface';
@@ -106,7 +107,7 @@ function refreshInlineButtons(): void {
 
   for (const candidate of collectFields()) {
     const fieldId = getOrCreateFieldId(candidate.element);
-    if (document.querySelector(`[${BUTTON_ATTR}="${fieldId}"]`)) continue;
+    if (findButtonHost(fieldId)) continue;
     candidate.element.insertAdjacentElement(
       'afterend',
       createInlineButtonHost({
@@ -136,7 +137,7 @@ async function handleSingleGenerate(fieldId: string): Promise<void> {
 
   try {
     const queue = await syncDetectedQuestions();
-    const response = await sendWithDomainConfirmation({
+    const response = await sendRequiringConfirmedDomain({
       type: 'comp:generate-queue-item',
       tabId: queue.tabId,
       itemId: fieldId,
@@ -158,9 +159,13 @@ async function handleSingleGenerate(fieldId: string): Promise<void> {
       },
     });
   } catch (error) {
+    setInlineButtonState(button, 'idle');
+    if (error instanceof SidePanelConfirmationRequiredError) {
+      if (activePreview === preview) preview.showNotice('Confirm this site first', error.message);
+      return;
+    }
     if (activePreview === preview) preview.close();
     window.alert(error instanceof Error ? error.message : 'Unable to generate answer');
-    setInlineButtonState(button, 'idle');
   }
 }
 
@@ -178,7 +183,7 @@ async function insertInlineAnswer(params: {
     answer: params.answer,
   });
   if (editResponse === null) throw new Error('Extension was reloaded. Refresh this page and try again.');
-  const response = await sendWithDomainConfirmation({
+  const response = await sendRequiringConfirmedDomain({
     type: 'comp:insert-queue-item',
     tabId: params.queue.tabId,
     itemId: params.item.id,
@@ -205,7 +210,7 @@ async function syncDetectedQuestions(): Promise<TabQuestionQueue> {
 }
 
 async function insertAnswers(
-  answers: { fieldId: string; answer: string }[],
+  answers: { fieldId: string; answer: string; question?: string }[],
 ): Promise<{ ok: true; insertedCount: number; failedIds: string[] }> {
   if (getPageSurface(window.location) === 'sheets') {
     const result = await prepareSheetPaste({
@@ -219,22 +224,11 @@ async function insertAnswers(
     };
   }
 
-  const failedIds: string[] = [];
-  for (const answer of answers) {
-    const candidate = findCandidateById(answer.fieldId);
-    if (!candidate) {
-      failedIds.push(answer.fieldId);
-      continue;
-    }
-    insertAnswerIntoField({ field: candidate.element, answer: answer.answer });
-    flashField(candidate.element);
-    setInlineButtonState(findButtonHost(answer.fieldId), 'inserted');
-  }
-  return {
-    ok: true,
-    insertedCount: answers.length - failedIds.length,
-    failedIds,
-  };
+  return insertCheckedAnswers({
+    answers,
+    findCandidate: findCandidateById,
+    onInserted: (fieldId) => setInlineButtonState(findButtonHost(fieldId), 'inserted'),
+  });
 }
 
 function collectFields(): FieldCandidate[] {
@@ -283,7 +277,11 @@ function getOrCreateFieldId(field: WritableField): string {
 }
 
 function findButtonHost(fieldId: string): HTMLElement | null {
-  const element = document.querySelector(`[${BUTTON_ATTR}="${fieldId}"]`);
+  const element = findElementByAttributeValue({
+    root: document,
+    attribute: BUTTON_ATTR,
+    value: fieldId,
+  });
   return element instanceof HTMLElement ? element : null;
 }
 
@@ -292,11 +290,6 @@ function focusQuestion(fieldId: string): void {
   if (!candidate) return;
   candidate.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
   flashField(candidate.element);
-}
-
-function flashField(field: WritableField): void {
-  field.classList.add('comp-sq-flash');
-  window.setTimeout(() => field.classList.remove('comp-sq-flash'), 900);
 }
 
 function removeInlineButtons(): void {
