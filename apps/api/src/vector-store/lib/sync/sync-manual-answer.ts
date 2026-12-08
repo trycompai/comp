@@ -167,30 +167,16 @@ export async function deleteManualAnswerFromVector(
   }
 
   try {
-    // Find existing embeddings for this manual answer
-    // We need to search for embeddings with this sourceId
+    // Delete by deterministic id. A missing id resolves with `deleted: 0`, so a
+    // thrown error is a real failure and must be reported, not swallowed.
     const embeddingId = `manual_answer_${manualAnswerId}`;
-
-    // Try to delete directly by ID (most efficient)
-    try {
-      await vectorIndex.delete([embeddingId]);
-      logger.info('Deleted manual answer from vector DB', {
-        manualAnswerId,
-        organizationId,
-        embeddingId,
-      });
-      return { success: true };
-    } catch (deleteError) {
-      // If direct delete fails (embedding might not exist), log and continue
-      logger.warn('Failed to delete manual answer embedding (may not exist)', {
-        manualAnswerId,
-        embeddingId,
-        error:
-          deleteError instanceof Error ? deleteError.message : 'Unknown error',
-      });
-      // Still return success - embedding might not exist
-      return { success: true };
-    }
+    await vectorIndex.delete([embeddingId]);
+    logger.info('Deleted manual answer from vector DB', {
+      manualAnswerId,
+      organizationId,
+      embeddingId,
+    });
+    return { success: true };
   } catch (error) {
     logger.error('Failed to delete manual answer from vector DB', {
       manualAnswerId,
