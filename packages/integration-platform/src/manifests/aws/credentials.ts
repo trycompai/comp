@@ -68,9 +68,9 @@ export const awsCredentialFields = [
     label: 'External ID',
     type: 'text' as const,
     required: true,
-    placeholder: 'Use your organization ID (e.g., org_abc123)',
+    placeholder: 'Your organization ID (e.g., org_abc123)',
     helpText:
-      'A unique identifier you choose. Use the same value here AND in your IAM trust policy. Your organization ID works well for this.',
+      'Your Comp AI organization ID. Use it as the External ID in your IAM trust policy; other values are rejected.',
   },
   {
     id: 'remediationRoleArn',
