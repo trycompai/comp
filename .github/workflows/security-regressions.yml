@@ -123,7 +123,9 @@ jobs:
           src/auth/hybrid-auth-request-org.spec.ts
           src/integration-platform/controllers/oauth.controller.spec.ts
           src/email
-          src/questionnaire/questionnaire.controller.spec.ts --runInBand
+          src/questionnaire/questionnaire.controller.spec.ts
+          src/admin-feature-flags
+          src/notifications/novu-subscriber.spec.ts --runInBand
       - name: Apply every migration to an empty database
         working-directory: packages/db
         run: bunx prisma migrate deploy
@@ -173,6 +175,11 @@ jobs:
           src/actions/organization/accept-invitation.test.ts
           'src/app/(app)/invite/[code]/page.test.tsx'
           'src/app/(app)/[orgId]/page-route-guards.test.tsx'
+          src/app/posthog.test.ts
+          src/components/notifications/notification-bell.test.tsx
+          src/instrumentation-client.test.ts
+          'src/app/(app)/[orgId]/settings/api-keys/components/table/CreateApiKeySheet.test.tsx'
+          'src/app/(app)/[orgId]/settings/secrets/components/table/SecretsTable.test.tsx'
       - name: Portal policy regressions
         working-directory: apps/portal
         run: >-
@@ -194,6 +201,17 @@ jobs:
       - name: Device agent reporting consent regressions
         working-directory: packages/device-agent
         run: bunx vitest run src/main/auth.spec.ts src/main/store.spec.ts
+      - name: Device agent packaging hardening regressions
+        working-directory: packages/device-agent
+        run: bunx vitest run src/packaging-hardening.spec.ts
+      - name: Questionnaire extension decision and insert scope regressions
+        working-directory: apps/browser-extension/security-questionnaire-ext
+        run: >-
+          bunx vitest run --environment jsdom
+          src/lib/background/insert-scope.test.ts
+          src/lib/background/handlers-sender.test.ts
+          src/lib/dom/visible-decision.test.ts
+          src/lib/dom/attribute-lookup.test.ts
       - name: Install standalone MCP dependencies
         working-directory: apps/mcp-server
         run: |
