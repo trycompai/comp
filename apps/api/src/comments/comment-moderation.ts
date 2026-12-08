@@ -11,9 +11,9 @@ const MODERATION_SCOPE = `${COMMENT_MODERATION_PERMISSION.resource}:${COMMENT_MO
 
 /**
  * The comment author as identified by the credential alone: the session user,
- * or the member who created the API key (the same user its comments are
- * attributed to). A service token's `x-user-id` and the owner fallback of an
- * API key without a recorded creator are not an author identity.
+ * or for an API key the user its comments are attributed to (the member who
+ * created the key, else the organization owner fallback). A service token's
+ * `x-user-id` is not an author identity.
  */
 export function credentialAuthorId({
   authContext,
@@ -23,8 +23,10 @@ export function credentialAuthorId({
   acting?: ResolvedActingUser;
 }): string | undefined {
   if (authContext.authType === 'session') return authContext.userId;
-  if (authContext.authType !== 'api-key') return undefined;
-  if (acting?.source !== 'api-key-creator') return undefined;
+  if (authContext.authType !== 'api-key' || !acting) return undefined;
+  if (acting.source !== 'api-key-creator' && acting.source !== 'org-owner-fallback') {
+    return undefined;
+  }
   return acting.userId ?? undefined;
 }
 

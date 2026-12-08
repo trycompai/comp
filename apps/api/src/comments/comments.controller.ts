@@ -158,7 +158,7 @@ export class CommentsController {
   @ApiOperation({
     summary: 'Update a comment',
     description:
-      'Edit your own comment. Only the author can edit: the signed-in user, or the API key creator for comments posted with that key. Body userId is ignored.',
+      'Edit your own comment. Only the author can edit: the signed-in user, or for an API key the user its comments are attributed to. Body userId is ignored.',
   })
   @ApiParam({
     name: 'commentId',
@@ -197,7 +197,7 @@ export class CommentsController {
   @ApiOperation({
     summary: 'Delete a comment',
     description:
-      'Delete a comment and its attachments. The author (signed-in user or API key creator) can delete it; deleting another member\'s comment needs an API key with organization:update.',
+      'Delete a comment and its attachments. The author can delete it (as for edits); deleting another member\'s comment needs an API key with organization:update.',
   })
   @ApiParam({
     name: 'commentId',

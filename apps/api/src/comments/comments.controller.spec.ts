@@ -208,7 +208,7 @@ describe('CommentsController', () => {
       );
     });
 
-    it('gives an API key without a recorded creator no author identity', async () => {
+    it('uses the owner fallback of a key without a recorded creator, never a body userId', async () => {
       mockActingUser.resolve.mockResolvedValue({
         userId: 'usr_owner',
         source: 'org-owner-fallback',
@@ -217,13 +217,13 @@ describe('CommentsController', () => {
 
       await controller.updateComment('org_123', apiKeyAuthContext, req, 'cmt_1', {
         content: 'Updated',
-        userId: 'usr_owner',
+        userId: 'usr_someone_else',
       });
 
       expect(commentsService.updateComment).toHaveBeenCalledWith(
         'org_123',
         'cmt_1',
-        undefined,
+        'usr_owner',
         'Updated',
         undefined,
       );

@@ -114,9 +114,14 @@ describe('CommentsService comment authorization', () => {
       ).toBe(AUTHOR);
     });
 
+    it('uses the owner fallback of an API key without a recorded creator, as its comments are attributed to it', () => {
+      expect(
+        credentialAuthorId({ authContext: apiKey(['task:update']), acting: ownerFallback }),
+      ).toBe(AUTHOR);
+    });
+
     it.each<[string, AuthContext, ResolvedActingUser | undefined]>([
-      ['an API key resolved to the owner fallback', apiKey(['task:update']), ownerFallback],
-      ['an API key carrying a user id but no resolved creator', apiKey(['task:update'], AUTHOR), undefined],
+      ['an API key carrying a user id but no resolved acting user', apiKey(['task:update'], AUTHOR), undefined],
       ['a service token naming the author', serviceToken, creator],
     ])('gives no author identity to %s', (_, authContext, acting) => {
       expect(credentialAuthorId({ authContext, acting })).toBeUndefined();
