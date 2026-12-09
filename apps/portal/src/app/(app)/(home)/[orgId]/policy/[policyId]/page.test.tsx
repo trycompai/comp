@@ -163,15 +163,39 @@ describe('Portal policy page authorization', () => {
   it('renders a published policy for an active member of its organization', async () => {
     const html = await renderPolicy();
 
-    expect(html).toContain('Confidential policy content');
     expect(html).toContain('Confidential current version');
     expect(mocks.policyViewer).toHaveBeenCalled();
+  });
+
+  it('sends only the published version and a signed flag to the client viewer', async () => {
+    policy.signedBy = ['mem_other', 'mem_employee'];
+    const html = await renderPolicy();
+
+    expect(html).not.toContain('Confidential policy content');
+    expect(html).not.toContain('mem_other');
+    expect(html).toContain('&quot;isAccepted&quot;:true');
+    const [[props]] = mocks.policyViewer.mock.calls;
+    expect(Object.keys(props.policy).sort()).toEqual(
+      [
+        'content',
+        'description',
+        'displayFormat',
+        'id',
+        'isAccepted',
+        'name',
+        'organizationId',
+        'pdfUrl',
+        'status',
+        'updatedAt',
+        'versionId',
+      ].sort(),
+    );
   });
 
   it('does not serialize unpublished draft content on a published policy', async () => {
     const html = await renderPolicy();
 
-    expect(html).toContain('Confidential policy content');
+    expect(html).toContain('Confidential current version');
     expect(html).not.toContain('Unreleased policy revision');
     expect(mocks.policyFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({ select: portalPolicySelect }),

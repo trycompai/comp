@@ -255,7 +255,10 @@ export class PoliciesController {
   }
 
   @Get(':id/controls')
-  @RequirePermission('policy', 'read')
+  @RequirePermissions([
+    { resource: 'policy', actions: ['read'] },
+    { resource: 'control', actions: ['read'] },
+  ])
   @ApiOperation({ summary: 'Get mapped and all controls for a policy' })
   @ApiParam(POLICY_PARAMS.policyId)
   async getPolicyControls(

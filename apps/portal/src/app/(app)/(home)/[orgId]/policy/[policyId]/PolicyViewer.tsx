@@ -10,9 +10,8 @@ interface PolicyViewerProps {
 }
 
 export default function PolicyViewer({ policy }: PolicyViewerProps) {
-  // Use currentVersion content/pdfUrl if available, fallback to policy level for backward compatibility
-  const effectivePdfUrl = policy.currentVersion?.pdfUrl ?? policy.pdfUrl;
-  const effectiveContent = policy.currentVersion?.content ?? policy.content;
+  const effectivePdfUrl = policy.pdfUrl;
+  const effectiveContent = policy.content;
 
   if (policy.displayFormat === 'PDF' && effectivePdfUrl) {
     return (
@@ -20,7 +19,7 @@ export default function PolicyViewer({ policy }: PolicyViewerProps) {
         policyId={policy.id}
         organizationId={policy.organizationId}
         s3Key={effectivePdfUrl}
-        versionId={policy.currentVersion?.id}
+        versionId={policy.versionId ?? undefined}
       />
     );
   }

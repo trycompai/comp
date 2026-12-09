@@ -1,7 +1,6 @@
 'use client';
 
-import type { PortalPolicy } from '@/lib/portal-policy-types';
-import type { Member } from '@db';
+import type { PortalMember, PortalPolicy } from '@/lib/portal-policy-types';
 import { Button, Text } from '@trycompai/design-system';
 import { ArrowLeft } from '@trycompai/design-system/icons';
 import { useState } from 'react';
@@ -10,7 +9,7 @@ import { PolicyGrid } from './PolicyGrid';
 
 interface PolicyContainerProps {
   policies: PortalPolicy[];
-  member: Member;
+  member: PortalMember;
 }
 
 export function PolicyContainer({ policies, member }: PolicyContainerProps) {

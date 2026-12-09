@@ -26,6 +26,7 @@ jest.mock('../auth/hybrid-auth.guard', () => ({
 
 jest.mock('../auth/permission.guard', () => ({
   PermissionGuard: class PermissionGuard {},
+  PERMISSIONS_KEY: 'required_permissions',
 }));
 
 jest.mock('@trycompai/auth', () => ({
@@ -267,6 +268,14 @@ describe('EvidenceFormsController', () => {
   });
 
   describe('deleteSubmission', () => {
+    it('requires evidence:delete so the delete is authorized and audit-logged', () => {
+      const required = Reflect.getMetadata(
+        'required_permissions',
+        EvidenceFormsController.prototype.deleteSubmission,
+      );
+      expect(required).toEqual([{ resource: 'evidence', actions: ['delete'] }]);
+    });
+
     it('should call service.deleteSubmission with correct params', async () => {
       const mockResult = { success: true };
       mockService.deleteSubmission.mockResolvedValue(mockResult);

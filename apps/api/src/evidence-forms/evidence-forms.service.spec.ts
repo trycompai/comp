@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { AuthContext } from '@/auth/types';
 import { EvidenceFormsService } from './evidence-forms.service';
 import type { AttachmentsService } from '@/attachments/attachments.service';
@@ -14,6 +14,12 @@ jest.mock(
 
 jest.mock('../frameworks/frameworks-timeline.helper', () => ({
   checkAutoCompletePhases: jest.fn().mockResolvedValue(undefined),
+}));
+
+const assertCanSubmitMock = jest.fn().mockResolvedValue(undefined);
+jest.mock('./evidence-form-submit-access', () => ({
+  assertCanSubmitEvidenceForm: (...args: unknown[]) =>
+    assertCanSubmitMock(...args),
 }));
 
 jest.mock('../timelines/timelines.service', () => ({
@@ -263,6 +269,28 @@ describe('EvidenceFormsService', () => {
       accessGrantedBy: 'IT Admin',
       dateAccessGranted: '2026-01-01',
     };
+
+    it('creates no row when the caller may not submit this form', async () => {
+      assertCanSubmitMock.mockRejectedValueOnce(
+        new ForbiddenException('Submitting this form requires the evidence:create permission'),
+      );
+      mockedDb.evidenceSubmission.create.mockClear();
+
+      await expect(
+        service.submitForm({
+          organizationId: 'org_123',
+          formType: 'board-meeting',
+          payload: {},
+          authContext,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(assertCanSubmitMock).toHaveBeenCalledWith({
+        organizationId: 'org_123',
+        formType: 'board-meeting',
+        authContext,
+      });
+      expect(mockedDb.evidenceSubmission.create).not.toHaveBeenCalled();
+    });
 
     it('notifies owners/admins after an access-request submission', async () => {
       mockedDb.evidenceSubmission.create.mockResolvedValue({

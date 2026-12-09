@@ -21,6 +21,7 @@ import type {
   BackgroundCheckRecord,
 } from './components/backgroundCheckTypes';
 import { Employee } from './components/Employee';
+import { getEmployeePolicyStatuses } from './get-employee-policy-statuses';
 
 const MDM_POLICY_ID = -9999;
 
@@ -55,7 +56,11 @@ export default async function EmployeeDetailsPage({
     backgroundCheckRes,
     backgroundCheckBillingRes,
   ] = await Promise.all([
-    getPoliciesTasks(orgId),
+    getEmployeePolicyStatuses({
+      orgId,
+      employeeId,
+      viewerRole: currentUserMember?.role,
+    }),
     getTrainingVideos(employeeId),
     getEmployee({ employeeId, orgId }),
     db.employeeTrainingVideoCompletion.findFirst({
@@ -138,22 +143,6 @@ const getEmployee = async ({ employeeId, orgId }: { employeeId: string; orgId: s
   });
 
   return employee;
-};
-
-const getPoliciesTasks = async (orgId: string) => {
-  const policies = await db.policy.findMany({
-    where: {
-      organizationId: orgId,
-      status: 'published',
-      isRequiredToSign: true,
-      isArchived: false,
-    },
-    orderBy: {
-      name: 'asc',
-    },
-  });
-
-  return policies;
 };
 
 const getTrainingVideos = async (employeeId: string) => {

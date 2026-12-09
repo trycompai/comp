@@ -25,6 +25,7 @@ import { checkAutoCompletePhases } from '../frameworks/frameworks-timeline.helpe
 import { TimelinesService } from '../timelines/timelines.service';
 import { EvidenceFormsNotifierService } from './evidence-forms-notifier.service';
 import { assertAllowedEvidenceUpload } from './evidence-upload-file-type';
+import { assertCanSubmitEvidenceForm } from './evidence-form-submit-access';
 
 const listQuerySchema = z.object({
   search: z.string().trim().optional(),
@@ -513,6 +514,12 @@ export class EvidenceFormsService {
       );
     }
 
+    await assertCanSubmitEvidenceForm({
+      organizationId: params.organizationId,
+      formType: parsedType.data,
+      authContext: params.authContext,
+    });
+
     const formDefinition = evidenceFormDefinitions[parsedType.data];
     const nowIso = new Date().toISOString();
 
@@ -618,6 +625,12 @@ export class EvidenceFormsService {
     if (!parsed.success) {
       throw new BadRequestException(parsed.error.flatten());
     }
+
+    await assertCanSubmitEvidenceForm({
+      organizationId: params.organizationId,
+      formType: parsed.data.formType,
+      authContext: params.authContext,
+    });
 
     if (parsed.data.fileData.length > MAX_UPLOAD_BASE64_LENGTH) {
       throw new BadRequestException(

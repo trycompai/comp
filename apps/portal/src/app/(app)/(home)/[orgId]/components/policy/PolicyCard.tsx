@@ -1,7 +1,6 @@
 'use client';
 
-import type { PortalPolicy } from '@/lib/portal-policy-types';
-import type { Member } from '@db';
+import type { PortalMember, PortalPolicy } from '@/lib/portal-policy-types';
 import type { JSONContent } from '@tiptap/react';
 import {
   Button,
@@ -23,21 +22,20 @@ interface PolicyCardProps {
   onNext?: () => void;
   onComplete?: () => void;
   onClick?: () => void;
-  member: Member;
+  member: PortalMember;
   isLastPolicy?: boolean;
 }
 
 export function PolicyCard({ policy, onNext, onComplete, member, isLastPolicy }: PolicyCardProps) {
-  const [isAccepted, setIsAccepted] = useState(policy.signedBy.includes(member.id));
+  const [isAccepted, setIsAccepted] = useState(policy.isAccepted);
 
   const handleAccept = () => {
     setIsAccepted(true);
     onComplete?.();
   };
 
-  // Use currentVersion content/pdfUrl if available, fallback to policy level for backward compatibility
-  const effectivePdfUrl = policy.currentVersion?.pdfUrl ?? policy.pdfUrl;
-  const effectiveContent = policy.currentVersion?.content ?? policy.content;
+  const effectivePdfUrl = policy.pdfUrl;
+  const effectiveContent = policy.content;
   const isPdfPolicy = policy.displayFormat === 'PDF' && effectivePdfUrl;
 
   return (
@@ -73,7 +71,7 @@ export function PolicyCard({ policy, onNext, onComplete, member, isLastPolicy }:
                   policyId={policy.id}
                   organizationId={policy.organizationId}
                   s3Key={effectivePdfUrl}
-                  versionId={policy.currentVersion?.id}
+                  versionId={policy.versionId ?? undefined}
                 />
               ) : (
                 <PolicyEditor content={effectiveContent as JSONContent[]} />

@@ -32,6 +32,7 @@ import type {
 import { checkAutoCompletePhases } from '../frameworks/frameworks-timeline.helper';
 import { TimelinesService } from '../timelines/timelines.service';
 import { publishedPolicyFields } from './published-policy-fields';
+import { pickEditablePolicyFields } from './policy-write-fields';
 
 // Fields returned by updateById in both the standard and auto-publish paths.
 const POLICY_UPDATE_SELECT = {
@@ -351,7 +352,14 @@ export class PoliciesService {
         // Create the policy first (without currentVersionId)
         const newPolicy = await tx.policy.create({
           data: {
-            ...createData,
+            name: createData.name,
+            description: createData.description,
+            frequency: createData.frequency,
+            department: createData.department,
+            reviewDate: createData.reviewDate,
+            assigneeId: createData.assigneeId,
+            approverId: createData.approverId,
+            policyTemplateId: createData.policyTemplateId,
             // Ensure JSON[] type compatibility for Prisma
             content: contentValue,
             organizationId,
@@ -442,7 +450,8 @@ export class PoliciesService {
         current: current ?? undefined,
       });
       // Prepare update data with special handling for status changes
-      const updatePayload: Record<string, unknown> = { ...updateData };
+      const updatePayload: Record<string, unknown> =
+        pickEditablePolicyFields(updateData);
 
       // If isArchived is being set to true, update lastArchivedAt
       if (updateData.isArchived === true) {

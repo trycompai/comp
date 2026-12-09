@@ -177,10 +177,11 @@ export class EvidenceFormsController {
   }
 
   @Delete(':formType/submissions/:submissionId')
+  @RequirePermission('evidence', 'delete')
   @ApiOperation({
     summary: 'Delete a submission',
     description:
-      'Remove an evidence form submission for the active organization. Requires owner, admin, or auditor role.',
+      'Remove an evidence form submission for the active organization. Requires evidence:delete and the owner or admin role.',
   })
   async deleteSubmission(
     @OrganizationId() organizationId: string,

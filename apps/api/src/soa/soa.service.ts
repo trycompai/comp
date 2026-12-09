@@ -17,6 +17,7 @@ import { SubmitSOAForApprovalDto } from './dto/submit-soa-for-approval.dto';
 import { ExportSOADocumentDto } from './dto/export-soa-document.dto';
 import type { SimilarContentResult } from '@/vector-store/lib';
 import { loadISOConfig } from './utils/transform-iso-config';
+import { hasOwnerOrAdminRole } from './utils/owner-admin-role';
 import {
   FULLY_REMOTE_JUSTIFICATION,
   ISO27001_FRAMEWORK_NAMES,
@@ -445,10 +446,7 @@ export class SOAService {
       );
     }
 
-    const isOwnerOrAdmin =
-      approverMember.role.includes('owner') ||
-      approverMember.role.includes('admin');
-    if (!isOwnerOrAdmin) {
+    if (!hasOwnerOrAdminRole(approverMember.role)) {
       throw new ForbiddenException('Approver must be an owner or admin');
     }
 
@@ -676,10 +674,7 @@ export class SOAService {
       throw new NotFoundException('Member not found');
     }
 
-    const isOwnerOrAdmin =
-      member.role.includes('owner') || member.role.includes('admin');
-
-    if (!isOwnerOrAdmin) {
+    if (!hasOwnerOrAdminRole(member.role)) {
       throw new ForbiddenException(
         'Only owners and admins can perform this action',
       );
