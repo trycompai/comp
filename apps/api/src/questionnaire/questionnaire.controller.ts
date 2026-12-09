@@ -160,7 +160,7 @@ export class QuestionnaireController {
   }
 
   @Post('parse')
-  @RequirePermission('questionnaire', 'read')
+  @RequirePermission('questionnaire', 'create')
   @ApiOperation({ summary: 'Parse an uploaded questionnaire file' })
   @ApiConsumes('application/json')
   @ApiOkResponse({
@@ -550,8 +550,7 @@ export class QuestionnaireController {
   }
 
   @Post('answers/export')
-  @RequirePermission('questionnaire', 'read')
-  @AuditRead()
+  @RequirePermission('questionnaire', 'create')
   @ApiOperation({ summary: 'Export questionnaire answers' })
   @ApiConsumes('application/json')
   @ApiProduces(

@@ -75,11 +75,43 @@ describe('TrustAccessService.getPublicSecurityQuestionnaireEnabled', () => {
     ).resolves.toBe(true);
   });
 
-  it('defaults to enabled when the portal cannot be resolved', async () => {
+  it('defaults to disabled when the portal cannot be resolved', async () => {
     mockDb.trust.findFirst.mockResolvedValue(null);
 
     await expect(
       service.getPublicSecurityQuestionnaireEnabled('unknown'),
+    ).resolves.toBe(false);
+  });
+});
+
+describe('TrustAccessService.isSecurityQuestionnaireEnabledForOrganization', () => {
+  const service = new TrustAccessService(
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any,
+  );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('is off for an organization without a trust row', async () => {
+    mockDb.trust.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.isSecurityQuestionnaireEnabledForOrganization('org_1'),
+    ).resolves.toBe(false);
+  });
+
+  it('is on only when the organization turned it on', async () => {
+    mockDb.trust.findUnique.mockResolvedValue({
+      securityQuestionnaireEnabled: true,
+    });
+
+    await expect(
+      service.isSecurityQuestionnaireEnabledForOrganization('org_1'),
     ).resolves.toBe(true);
   });
 });
