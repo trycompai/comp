@@ -325,6 +325,33 @@ async function executeWithRetry(
   return { step, success: false, error: 'Max retries exceeded' };
 }
 
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/**
+ * The URL to send for a checked ARM step. The host is fixed, and each path
+ * segment and query part is encoded again, so the step sets only the path
+ * and the query.
+ */
+export function armRequestUrl(url: URL): string {
+  const path = url.pathname
+    .split('/')
+    .map((segment) => encodeURIComponent(decodeSegment(segment)))
+    .join('/');
+  const query = [...url.searchParams]
+    .map(
+      ([key, value]) =>
+        `${encodeURIComponent(key)}=${encodeURIComponent(value)}`,
+    )
+    .join('&');
+  return `https://management.azure.com${path}${query ? `?${query}` : ''}`;
+}
+
 /** Execute a single HTTP call and return the result. */
 async function executeOnce(
   step: AzureApiStep,
@@ -346,12 +373,9 @@ async function executeOnce(
 
   logger.log(`${step.method} ${url.pathname} — ${step.purpose}`);
 
-  // The host is a literal so the token can only go to ARM, whatever the step URL holds.
-  const requestUrl = `https://management.azure.com/${url.pathname.slice(1)}${url.search}`;
-
   let response: Response;
   try {
-    response = await fetch(requestUrl, {
+    response = await fetch(armRequestUrl(url), {
       method: step.method,
       headers: {
         Authorization: `Bearer ${accessToken}`,

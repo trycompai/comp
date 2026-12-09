@@ -1,5 +1,6 @@
 import type { AzureApiStep } from './azure-ai-remediation.prompt';
 import {
+  armRequestUrl,
   asyncPollUrlProblem,
   executeAzurePlanSteps,
 } from './azure-command-executor';
@@ -152,6 +153,31 @@ describe('executeAzurePlanSteps', () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       `${RG_URL}&%24expand=tags`,
     ]);
+  });
+});
+
+describe('armRequestUrl', () => {
+  it('keeps the ARM host, the path and the query', () => {
+    expect(armRequestUrl(new URL(RG_URL))).toBe(RG_URL);
+    expect(
+      armRequestUrl(
+        new URL(
+          `https://management.azure.com/subscriptions/${SUB}/resourceGroups/a%20b?$filter=name eq 'x'`,
+        ),
+      ),
+    ).toBe(
+      `https://management.azure.com/subscriptions/${SUB}/resourceGroups/a%20b?%24filter=name%20eq%20'x'`,
+    );
+  });
+
+  it('never changes the host', () => {
+    const url = armRequestUrl(
+      new URL('https://management.azure.com//example.com/a%2F..%2Fb?x=1#y'),
+    );
+    expect(new URL(url).host).toBe('management.azure.com');
+    expect(url).toBe(
+      'https://management.azure.com//example.com/a%2F..%2Fb?x=1',
+    );
   });
 });
 
