@@ -7,6 +7,13 @@ import {
   AUDITOR_PERMISSIONS,
 } from '@/test-utils/mocks/permissions';
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => '/org_123/cloud-tests',
+  useSearchParams: () => new URLSearchParams(),
+  useParams: () => ({ orgId: 'org_123' }),
+}));
+
 // Mock usePermissions
 vi.mock('@/hooks/use-permissions', () => ({
   usePermissions: () => ({
@@ -16,7 +23,12 @@ vi.mock('@/hooks/use-permissions', () => ({
 }));
 
 // Mock useApi hook
-const mockUseSWR = vi.fn(() => ({
+type MockSwrResult = {
+  data: { data: { data: unknown[]; count: number } };
+  mutate: ReturnType<typeof vi.fn>;
+  isValidating: boolean;
+};
+const mockUseSWR = vi.fn((): MockSwrResult => ({
   data: { data: { data: [], count: 0 } },
   mutate: vi.fn(),
   isValidating: false,
@@ -120,14 +132,18 @@ vi.mock('sonner', () => ({
 }));
 
 import { TestsLayout } from './TestsLayout';
+import type { Provider } from '../types';
 
-const mockProvider = {
+const mockProvider: Provider = {
   id: 'conn-1',
+  organizationId: 'org_123',
+  createdAt: new Date('2024-01-01'),
+  updatedAt: new Date('2024-01-01'),
   integrationId: 'aws',
   name: 'AWS',
   displayName: 'AWS Production',
   status: 'active',
-  lastRunAt: '2024-01-01',
+  lastRunAt: new Date('2024-01-01'),
   isLegacy: false,
   supportsMultipleConnections: false,
   requiredVariables: [],

@@ -33,7 +33,7 @@ runs:
       id: bun-cache
       with:
         path: ~/.bun/install/cache
-        key: bun-cache-${{ hashFiles('bun.lockb', 'package.json') }}
+        key: bun-cache-${{ hashFiles('bun.lock', 'package.json') }}
         restore-keys: bun-cache-
 
     # Cache node_modules
@@ -42,10 +42,10 @@ runs:
       uses: buildjet/cache@3e70d19e31d6a8030aeddf6ed8dbe601f94d09f4 # v4.0.2
       with:
         path: '**/node_modules/'
-        key: ${{ runner.os }}-bun-nm-cache-${{ hashFiles('bun.lockb', 'package.json') }}
+        key: ${{ runner.os }}-bun-nm-cache-${{ hashFiles('bun.lock', 'package.json') }}
 
     - name: Install dependencies
       shell: bash
       run: |
-        bun install
-        bun prisma generate
+        bun install --frozen-lockfile
+        bun run --filter @trycompai/db db:generate

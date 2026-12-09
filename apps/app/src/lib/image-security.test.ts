@@ -54,6 +54,14 @@ class ImageTestServer extends NextNodeServer {
     };
   }
 
+  protected getPreviewProps() {
+    return {
+      previewModeId: '',
+      previewModeSigningKey: '',
+      previewModeEncryptionKey: '',
+    };
+  }
+
   async render404(_request: NodeNextRequest, response: NodeNextResponse) {
     response.statusCode = 404;
     response.body('Not Found').send();

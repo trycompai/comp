@@ -24,6 +24,7 @@
     "dist",
     "src/generated",
     "src/**/*.test.ts",
+    "src/**/*.fixtures.ts",
     "src/**/*.spec.ts"
   ]
 }

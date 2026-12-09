@@ -98,7 +98,7 @@
     "cheerio": "^1.2.0",
     "react-syntax-highlighter": "^15.6.6",
     "unpdf": "^1.6.2",
-    "zod": "^4.4.3"
+    "zod": "^4.5.4"
   },
   "overrides": {
     "axios": "^1.16.0",

@@ -20,6 +20,13 @@ jest.mock('./ensure-valid-credentials', () => ({
 }));
 
 describe('refreshExpiringTokensSchedule', () => {
+  // schedules.task is mocked to return its config, so the task exposes run().
+  const scheduleTask = refreshExpiringTokensSchedule as unknown as {
+    run: (payload: {
+      timestamp: string;
+      lastTimestamp: null;
+    }) => Promise<{ refreshed: number }>;
+  };
   const nowMs = Date.parse('2026-04-24T00:00:00.000Z');
   const lookaheadMs = 24 * 60 * 60 * 1000;
 
@@ -58,10 +65,10 @@ describe('refreshExpiringTokensSchedule', () => {
       connectionWithLatestExpiringSoon,
     ]);
 
-    const result = await refreshExpiringTokensSchedule.run({
+    const result = await scheduleTask.run({
       timestamp: new Date(nowMs).toISOString(),
       lastTimestamp: null,
-    } as any);
+    });
 
     expect(result.refreshed).toBe(1);
     expect(requestValidCredentials).toHaveBeenCalledTimes(1);
@@ -86,10 +93,10 @@ describe('refreshExpiringTokensSchedule', () => {
       connectionLatestValid,
     ]);
 
-    const result = await refreshExpiringTokensSchedule.run({
+    const result = await scheduleTask.run({
       timestamp: new Date(nowMs).toISOString(),
       lastTimestamp: null,
-    } as any);
+    });
 
     expect(result.refreshed).toBe(0);
     expect(requestValidCredentials).not.toHaveBeenCalled();

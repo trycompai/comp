@@ -50,7 +50,7 @@ describe('TrainingCertificatePdfService', () => {
     });
 
     it('handles logo fetch failure gracefully', async () => {
-      (global.fetch as jest.Mock).mockRejectedValueOnce(
+      jest.mocked(global.fetch).mockRejectedValueOnce(
         new Error('Network error'),
       );
 
