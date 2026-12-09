@@ -7,6 +7,7 @@
  * API Documentation: https://apidocs.aikido.dev/reference
  */
 
+import { logoDevUrl } from '../../logo';
 import type { IntegrationManifest } from '../../types';
 import {
   codeRepositoryScanningCheck,
@@ -20,7 +21,9 @@ export const manifest: IntegrationManifest = {
   description:
     'Connect Aikido Security to monitor vulnerabilities, code security, and compliance status across your repositories and infrastructure.',
   category: 'Security',
-  logoUrl: 'https://img.logo.dev/aikido.dev?token=pk_AZatYxV5QDSfWpRDaBxzRQ',
+  get logoUrl() {
+    return logoDevUrl({ domain: 'aikido.dev' });
+  },
   docsUrl: 'https://docs.trycomp.ai/integrations/aikido',
 
   // API configuration

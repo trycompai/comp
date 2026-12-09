@@ -1,3 +1,4 @@
+import { logoDevUrl } from '../../logo';
 import type { IntegrationManifest } from '../../types';
 import { appAvailabilityCheck, monitoringAlertingCheck } from './checks';
 
@@ -6,7 +7,9 @@ export const vercelManifest: IntegrationManifest = {
   name: 'Vercel',
   description: 'Monitor deployments and alerting configuration in Vercel',
   category: 'Cloud',
-  logoUrl: 'https://img.logo.dev/vercel.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ&format=png&retina=true',
+  get logoUrl() {
+    return logoDevUrl({ domain: 'vercel.com', format: 'png', retina: true });
+  },
   docsUrl: 'https://vercel.com/docs/rest-api',
   isActive: true,
 

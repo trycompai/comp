@@ -9,6 +9,7 @@
  * 5. Run `bun run verify` then `bun run build`
  */
 
+import { logoDevUrl } from '../../logo';
 import type { IntegrationManifest } from '../../types';
 import { exampleCheck } from './checks';
 
@@ -17,7 +18,9 @@ export const manifest: IntegrationManifest = {
   name: 'Your Integration',
   description: 'Connect Your Integration to monitor security compliance.',
   category: 'Development',
-  logoUrl: 'https://img.logo.dev/example.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ',
+  get logoUrl() {
+    return logoDevUrl({ domain: 'example.com' });
+  },
   docsUrl: 'https://docs.trycomp.ai/integrations/your-integration',
 
   baseUrl: 'https://api.example.com',

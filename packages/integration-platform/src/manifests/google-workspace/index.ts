@@ -1,3 +1,4 @@
+import { logoDevUrl } from '../../logo';
 import type { IntegrationManifest } from '../../types';
 import { employeeAccessCheck, twoFactorAuthCheck } from './checks';
 import {
@@ -12,7 +13,9 @@ export const googleWorkspaceManifest: IntegrationManifest = {
   name: 'Google Workspace',
   description: 'Monitor security settings and user compliance in Google Workspace',
   category: 'Identity & Access',
-  logoUrl: 'https://img.logo.dev/google.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ&format=png&retina=true',
+  get logoUrl() {
+    return logoDevUrl({ domain: 'google.com', format: 'png', retina: true });
+  },
   docsUrl: 'https://developers.google.com/admin-sdk',
   isActive: true,
 

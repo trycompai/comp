@@ -39,6 +39,9 @@ jobs:
       - name: Verify workflow security policy
         run: bun test ./.github/tests/security-ci.test.ts ./.github/tests/dockerignore-env.test.ts
 
+      - name: Verify no hardcoded logo.dev keys
+        run: bun test ./.github/tests/logo-dev-keys.test.ts
+
       - name: Install locked dependencies without lifecycle scripts
         run: bun install --frozen-lockfile --ignore-scripts
 

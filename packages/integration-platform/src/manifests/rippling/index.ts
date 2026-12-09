@@ -6,6 +6,7 @@
  * people page handles the OAuth flow and employee sync.
  */
 
+import { logoDevUrl } from '../../logo';
 import type { IntegrationManifest } from '../../types';
 
 export const ripplingManifest: IntegrationManifest = {
@@ -13,7 +14,9 @@ export const ripplingManifest: IntegrationManifest = {
   name: 'Rippling',
   description: 'Sync employees from Rippling to your organization members',
   category: 'HR & People',
-  logoUrl: 'https://img.logo.dev/rippling.com?token=pk_AZatYxV5QDSfWpRDaBxzRQ',
+  get logoUrl() {
+    return logoDevUrl({ domain: 'rippling.com' });
+  },
   docsUrl: 'https://developer.rippling.com',
   isActive: true,
 
