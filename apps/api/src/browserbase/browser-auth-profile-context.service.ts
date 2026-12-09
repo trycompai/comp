@@ -1,7 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { db, type BrowserAuthProfile } from '@db';
 import { BrowserbaseSessionService } from './browserbase-session.service';
-import { BrowserbaseOrgContextService } from './browserbase-org-context.service';
 import { PENDING_CONTEXT_ID } from './browserbase-org-context.service';
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -12,9 +11,6 @@ export class BrowserAuthProfileContextService {
 
   constructor(
     private readonly sessions: BrowserbaseSessionService = new BrowserbaseSessionService(),
-    private readonly orgContexts: BrowserbaseOrgContextService = new BrowserbaseOrgContextService(
-      sessions,
-    ),
   ) {}
 
   async initialize(input: {
@@ -22,9 +18,7 @@ export class BrowserAuthProfileContextService {
     organizationId: string;
   }): Promise<BrowserAuthProfile> {
     try {
-      const contextId = await this.resolveInitialContextId(
-        input.organizationId,
-      );
+      const contextId = await this.sessions.createBrowserbaseContext();
       return await db.browserAuthProfile.update({
         where: { id: input.profileId },
         data: { contextId },
@@ -38,14 +32,6 @@ export class BrowserAuthProfileContextService {
   async ready(profile: BrowserAuthProfile): Promise<BrowserAuthProfile> {
     if (profile.contextId !== PENDING_CONTEXT_ID) return profile;
     return this.waitForProfileContext(profile.id);
-  }
-
-  private async resolveInitialContextId(
-    organizationId: string,
-  ): Promise<string> {
-    const legacy = await this.orgContexts.getOrgContext(organizationId);
-    if (legacy) return legacy.contextId;
-    return this.sessions.createBrowserbaseContext();
   }
 
   private async waitForProfileContext(
