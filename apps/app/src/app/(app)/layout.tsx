@@ -2,10 +2,7 @@ import { serverApi } from '@/lib/api-server';
 import { auth } from '@/utils/auth';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-
-interface AuthMeResponse {
-  pendingInvitation: { id: string } | null;
-}
+import { resolveInviteRedirect, type InviteRedirectInput } from './invite/invite-redirect';
 
 export default async function Layout({ children }: { children: React.ReactNode }) {
   const hdrs = await headers();
@@ -17,16 +14,14 @@ export default async function Layout({ children }: { children: React.ReactNode }
     return redirect('/auth');
   }
 
-  const meRes = await serverApi.get<AuthMeResponse>('/v1/auth/me');
-  const pendingInvite = meRes.data?.pendingInvitation;
+  const meRes = await serverApi.get<InviteRedirectInput>('/v1/auth/me');
+  const target = resolveInviteRedirect({
+    me: meRes.data,
+    path: hdrs.get('x-pathname') || hdrs.get('referer') || '',
+  });
 
-  if (pendingInvite) {
-    let path = hdrs.get('x-pathname') || hdrs.get('referer') || '';
-    path = path.replace(/\/([a-z]{2})\//, '/');
-    const target = `/invite/${pendingInvite.id}`;
-    if (!path.startsWith(target)) {
-      return redirect(target);
-    }
+  if (target) {
+    return redirect(target);
   }
 
   return <>{children}</>;

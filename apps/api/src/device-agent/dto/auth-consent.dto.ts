@@ -2,11 +2,13 @@ import { ApiProperty } from '@nestjs/swagger';
 import {
   IsInt,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
+import { CODE_CHALLENGE_PATTERN } from '../device-auth-pkce';
 
 export class AuthConsentDto {
   @ApiProperty({
@@ -33,4 +35,16 @@ export class AuthConsentDto {
   // so an unbounded one would let a caller fill the store.
   @MaxLength(128)
   state: string;
+
+  @ApiProperty({
+    description:
+      'S256 PKCE challenge (base64url SHA-256 of the verifier the device agent keeps)',
+    example: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+  })
+  @IsString()
+  @Matches(CODE_CHALLENGE_PATTERN, {
+    message:
+      'code_challenge is missing or invalid. Update the Comp AI agent and sign in again.',
+  })
+  code_challenge: string;
 }

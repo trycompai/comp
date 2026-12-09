@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { deviceSignInCode, setPendingSignInCode } from './sign-in-code';
 import { parseAuthCallback } from './auth-callback';
 import { dialog, shell } from 'electron';
@@ -26,6 +26,10 @@ export async function performLogin(deviceInfo: DeviceInfo): Promise<StoredAuth |
   const portalUrl = getPortalUrl();
   const apiUrl = getApiUrl();
   const state = randomBytes(16).toString('hex');
+  // PKCE (RFC 7636, S256): only the hash goes through the browser. The
+  // verifier stays here, so a code taken from the redirect cannot be redeemed.
+  const codeVerifier = randomBytes(32).toString('base64url');
+  const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url');
 
   let server: Server | null = null;
 
@@ -35,7 +39,7 @@ export async function performLogin(deviceInfo: DeviceInfo): Promise<StoredAuth |
     server = serverInstance;
 
     // Open the portal auth page in the system browser
-    const authUrl = `${portalUrl}/auth?device_auth=true&callback_port=${port}&state=${state}`;
+    const authUrl = `${portalUrl}/auth?device_auth=true&callback_port=${port}&state=${state}&code_challenge=${codeChallenge}`;
     log(`Opening system browser for login: ${authUrl}`);
     // The portal asks the user to compare its code with this one before authorizing.
     setPendingSignInCode(deviceSignInCode({ state, callbackPort: port }));
@@ -57,7 +61,7 @@ export async function performLogin(deviceInfo: DeviceInfo): Promise<StoredAuth |
     const exchangeResponse = await fetch(`${apiUrl}${API_ROUTES.EXCHANGE_CODE}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, code_verifier: codeVerifier }),
     });
 
     if (!exchangeResponse.ok) {
@@ -150,7 +154,9 @@ function startCallbackServer(
       resolveCode(result.code);
     });
 
-    // Bind to localhost only (127.0.0.1), port 0 for OS-assigned port
+    // Bind to 127.0.0.1 only, port 0 for OS-assigned port. The portal
+    // redirects to this literal address, never to `localhost`, so a listener
+    // on [::1] with the same port never receives the code.
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
       if (!addr || typeof addr === 'string') {

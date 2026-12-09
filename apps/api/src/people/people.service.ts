@@ -22,6 +22,7 @@ import {
 } from './utils/role-authorization';
 import { authorizeMemberCreation } from './utils/member-creation-authorization';
 import { revokeMemberSessions } from './utils/revoke-member-sessions';
+import { authorizeMemberNameChange } from './utils/member-name-change';
 import type { AuthContext } from '../auth/types';
 import {
   notifyLoginEmailChanged,
@@ -405,6 +406,15 @@ export class PeopleService {
           updateData.userId,
           organizationId,
         );
+      }
+
+      // User.name is global: refuse for accounts used outside this org.
+      if (updateData.name !== undefined) {
+        await authorizeMemberNameChange({
+          organizationId,
+          targetMember: existingMember,
+          actor: caller,
+        });
       }
 
       // Changing the email here changes the LOGIN email (User.email, global),

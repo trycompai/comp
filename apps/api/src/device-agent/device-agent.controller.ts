@@ -68,9 +68,17 @@ export class DeviceAgentController {
 
   @Post('exchange-code')
   @Public()
-  @ApiOperation({ summary: 'Exchange an auth code for device credentials' })
+  @ApiOperation({
+    summary: 'Exchange an auth code for device credentials',
+    description:
+      'Exchange a device-agent auth code and its PKCE code_verifier for a device session. Codes without a matching verifier are refused.',
+  })
+  @ApiBody({ type: ExchangeCodeDto })
   async exchangeCode(@Body() dto: ExchangeCodeDto) {
-    return this.deviceAgentAuthService.exchangeCode({ code: dto.code });
+    return this.deviceAgentAuthService.exchangeCode({
+      code: dto.code,
+      codeVerifier: dto.code_verifier,
+    });
   }
 
   @Get('updates/:filename')
@@ -144,6 +152,7 @@ export class DeviceAgentController {
       headers: sessionHeaders(req),
       state: dto.state,
       callbackPort: dto.callback_port,
+      codeChallenge: dto.code_challenge,
     });
   }
 

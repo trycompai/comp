@@ -19,6 +19,15 @@ type Status = 'confirm' | 'redirecting' | 'success' | 'cancelled' | 'error';
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3333';
 
+// The agent binds this literal address. `localhost` may resolve to [::1] first,
+// where another local process could hold the same port and take the code.
+const agentCallbackUrl = (port: number) => `http://127.0.0.1:${port}/auth-callback`;
+
+const CODE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const INVALID_LINK = 'Invalid sign-in link. Please try signing in again from the Comp AI agent.';
+const OUTDATED_AGENT =
+  'Update the Comp AI agent to the latest version, then sign in again from the agent.';
+
 const TITLES: Record<Status, string> = {
   confirm: 'Sign in to the Comp AI agent?',
   redirecting: 'Completing sign-in...',
@@ -31,7 +40,16 @@ function parseFlow(searchParams: URLSearchParams) {
   const state = searchParams.get('state');
   const port = Number(searchParams.get('callback_port'));
   if (!state || !Number.isInteger(port) || port < 1 || port > 65535) return null;
-  return { state, port };
+  const codeChallenge = searchParams.get('code_challenge');
+  return { state, port, codeChallenge };
+}
+
+function flowError(flow: ReturnType<typeof parseFlow>): string {
+  if (!flow) return INVALID_LINK;
+  if (!flow.codeChallenge || !CODE_CHALLENGE_PATTERN.test(flow.codeChallenge)) {
+    return OUTDATED_AGENT;
+  }
+  return '';
 }
 
 async function postToApi<T>({ path, body }: { path: string; body: object }): Promise<T> {
@@ -62,13 +80,12 @@ export default function DeviceCallbackPage() {
   const searchParams = useSearchParams();
   const { data: session } = useSession();
   const flow = parseFlow(searchParams);
+  const initialError = flowError(flow);
   const [signInCode, setSignInCode] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status>(flow ? 'confirm' : 'error');
-  const [errorMessage, setErrorMessage] = useState(
-    flow ? '' : 'Invalid sign-in link. Please try signing in again from the Comp AI agent.',
-  );
+  const [status, setStatus] = useState<Status>(initialError ? 'error' : 'confirm');
+  const [errorMessage, setErrorMessage] = useState(initialError);
 
-  const flowState = flow?.state;
+  const flowState = initialError ? undefined : flow?.state;
   const flowPort = flow?.port;
   useEffect(() => {
     if (!flowState || !flowPort) return;
@@ -80,12 +97,12 @@ export default function DeviceCallbackPage() {
   }, [flowState, flowPort]);
 
   async function handleAuthorize() {
-    if (!flow) return;
+    if (!flow?.codeChallenge) return;
     setStatus('redirecting');
     try {
       const { consent_token } = await postToApi<{ consent_token: string }>({
         path: '/v1/device-agent/auth-consent',
-        body: { callback_port: flow.port, state: flow.state },
+        body: { callback_port: flow.port, state: flow.state, code_challenge: flow.codeChallenge },
       });
       const { code, state, callback_port } = await postToApi<{
         code: string;
@@ -93,7 +110,7 @@ export default function DeviceCallbackPage() {
         callback_port: number;
       }>({ path: '/v1/device-agent/auth-code', body: { consent_token } });
 
-      window.location.href = `http://localhost:${callback_port}/auth-callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`;
+      window.location.href = `${agentCallbackUrl(callback_port)}?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`;
       setStatus('success');
     } catch (err) {
       console.error('Device auth callback failed:', err);
@@ -111,7 +128,7 @@ export default function DeviceCallbackPage() {
   function handleCancel() {
     setStatus('cancelled');
     if (!flow) return;
-    window.location.href = `http://localhost:${flow.port}/auth-callback?state=${encodeURIComponent(flow.state)}&error=cancelled`;
+    window.location.href = `${agentCallbackUrl(flow.port)}?state=${encodeURIComponent(flow.state)}&error=cancelled`;
   }
 
   return (

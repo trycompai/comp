@@ -4,7 +4,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { DeviceAgentAuthService } from './device-agent-auth.service';
+import { codeChallengeFor } from './device-auth-pkce';
 import { CheckResultDto } from './dto/check-in.dto';
+
+const VERIFIER = 'a'.repeat(64);
+const CHALLENGE = codeChallengeFor(VERIFIER);
 
 // Mock dependencies
 jest.mock('@db', () => ({
@@ -89,6 +93,7 @@ describe('DeviceAgentAuthService', () => {
         headers,
         state: 'agent-state',
         callbackPort: 54321,
+        codeChallenge: CHALLENGE,
       });
 
       expect(consent_token).toHaveLength(64);
@@ -167,6 +172,7 @@ describe('DeviceAgentAuthService', () => {
           headers,
           state: 'agent-state',
           callbackPort: 54321,
+          codeChallenge: CHALLENGE,
         }),
       ).rejects.toThrow(UnauthorizedException);
       await expect(
@@ -185,6 +191,7 @@ describe('DeviceAgentAuthService', () => {
       (mockKv.getdel as jest.Mock).mockResolvedValueOnce({
         userId: 'usr_1',
         state: 'state-abc',
+        codeChallenge: CHALLENGE,
         createdAt: Date.now(),
       });
       mockCreateDeviceAgentSession.mockResolvedValueOnce({
@@ -193,7 +200,7 @@ describe('DeviceAgentAuthService', () => {
         expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       });
 
-      const result = await service.exchangeCode({ code: 'code-abc' });
+      const result = await service.exchangeCode({ code: 'code-abc', codeVerifier: VERIFIER });
 
       expect(mockKv.getdel).toHaveBeenCalledWith('device-auth:code-abc');
       expect(mockCreateDeviceAgentSession).toHaveBeenCalledWith({
@@ -209,10 +216,10 @@ describe('DeviceAgentAuthService', () => {
       (mockKv.getdel as jest.Mock).mockResolvedValueOnce(null);
 
       await expect(
-        service.exchangeCode({ code: 'invalid-code' }),
+        service.exchangeCode({ code: 'invalid-code', codeVerifier: VERIFIER }),
       ).rejects.toThrow(UnauthorizedException);
       await expect(
-        service.exchangeCode({ code: 'invalid-code' }),
+        service.exchangeCode({ code: 'invalid-code', codeVerifier: VERIFIER }),
       ).rejects.toThrow('Invalid or expired authorization code');
     });
 
@@ -220,13 +227,14 @@ describe('DeviceAgentAuthService', () => {
       (mockKv.getdel as jest.Mock).mockResolvedValue({
         userId: 'usr_1',
         state: 'state-xyz',
+        codeChallenge: CHALLENGE,
         createdAt: Date.now(),
       });
       const helperError = new Error('session creation failed');
       mockCreateDeviceAgentSession.mockRejectedValueOnce(helperError);
 
       await expect(
-        service.exchangeCode({ code: 'code-xyz' }),
+        service.exchangeCode({ code: 'code-xyz', codeVerifier: VERIFIER }),
       ).rejects.toThrow(helperError);
     });
   });

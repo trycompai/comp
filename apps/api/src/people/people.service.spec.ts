@@ -107,7 +107,9 @@ jest.mock('./utils/member-validator');
 jest.mock('./utils/member-queries');
 jest.mock('./utils/login-email-change');
 jest.mock('./utils/cancel-removed-member-invitations');
+jest.mock('./utils/member-name-change');
 
+import { authorizeMemberNameChange } from './utils/member-name-change';
 import { db, Prisma } from '@db';
 import {
   notifyLoginEmailChanged,
@@ -410,6 +412,52 @@ describe('PeopleService', () => {
         'org_123',
         updateData,
       );
+    });
+
+    describe('name change', () => {
+      const existingMember = {
+        id: 'mem_1',
+        userId: 'usr_target',
+        role: 'employee',
+        isActive: true,
+        deactivated: false,
+      };
+
+      beforeEach(() => {
+        (MemberValidator.validateOrganization as jest.Mock).mockResolvedValue(
+          undefined,
+        );
+        (MemberValidator.validateMemberExists as jest.Mock).mockResolvedValue(
+          existingMember,
+        );
+      });
+
+      // User.name is global; one tenant must not rewrite a shared account's name.
+      it('checks the name change and writes nothing when it is refused', async () => {
+        (authorizeMemberNameChange as jest.Mock).mockRejectedValueOnce(
+          new ForbiddenException('shared'),
+        );
+
+        await expect(
+          service.updateById('mem_1', 'org_123', { name: 'Pwned' }, {
+            userId: 'usr_caller',
+          }),
+        ).rejects.toThrow(ForbiddenException);
+        expect(authorizeMemberNameChange).toHaveBeenCalledWith({
+          organizationId: 'org_123',
+          targetMember: existingMember,
+          actor: { userId: 'usr_caller' },
+        });
+        expect(MemberQueries.updateMember).not.toHaveBeenCalled();
+      });
+
+      it('does not check when the name is not being changed', async () => {
+        (MemberQueries.updateMember as jest.Mock).mockResolvedValue({ id: 'mem_1', user: { name: 'Alice' } });
+        await service.updateById('mem_1', 'org_123', { onboardDate: '2026-01-01' }, {
+          userId: 'usr_caller',
+        });
+        expect(authorizeMemberNameChange).not.toHaveBeenCalled();
+      });
     });
 
     describe('login email change', () => {

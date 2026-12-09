@@ -80,11 +80,19 @@ export default async function InvitePage({ params }: InvitePageProps) {
       <OnboardingLayout variant="setup" currentOrganization={null}>
         <div className="flex min-h-[calc(100dvh-80px)] w-full items-center justify-center p-4">
           <InviteStatusCard
-            title={invitation.status === 'accepted' ? 'Invite already accepted' : 'Invite expired'}
+            title={
+              invitation.status === 'accepted'
+                ? 'Invite already accepted'
+                : invitation.status === 'rejected'
+                  ? 'Invite declined'
+                  : 'Invite expired'
+            }
             description={
               invitation.status === 'accepted'
                 ? 'This invitation has already been accepted. If you believe this is a mistake, contact your organization admin.'
-                : 'This invitation has expired. Please ask your organization admin to send a new invite.'
+                : invitation.status === 'rejected'
+                  ? 'You declined this invitation. To join, ask your organization admin to send a new invite.'
+                  : 'This invitation has expired. Please ask your organization admin to send a new invite.'
             }
             primaryHref="/"
             primaryLabel="Go home"

@@ -5,6 +5,7 @@ import {
   Get,
   NotFoundException,
   Param,
+  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -25,6 +26,10 @@ import { SkipOrgCheck } from './skip-org-check.decorator';
 import { SessionOnlyGuard } from './session-only.guard';
 import { getPendingConsent, OAuthConsentQueryDto } from './oauth-consent';
 import { resolveRolePermissions } from './app-access';
+import {
+  declineInvitation,
+  promptableInvitationWhere,
+} from './invitation-decline';
 import type { AuthContext as AuthContextType } from './types';
 
 @ApiExcludeController()
@@ -116,10 +121,7 @@ export class AuthController {
           orderBy: { createdAt: 'desc' },
         }),
         db.invitation.findFirst({
-          where: {
-            email: authContext.userEmail ?? '',
-            status: 'pending',
-          },
+          where: promptableInvitationWhere(authContext.userEmail ?? ''),
           select: { id: true },
         }),
         // Count memberships that exist but are no longer active (deactivated
@@ -157,6 +159,22 @@ export class AuthController {
       pendingInvitation,
       hasInactiveMembership: inactiveMembershipCount > 0,
     };
+  }
+
+  @Post('invitations/:id/decline')
+  @SkipOrgCheck()
+  @UseGuards(SessionOnlyGuard)
+  @ApiOperation({
+    summary: 'Decline an invitation addressed to you',
+    description:
+      'Decline a pending invitation sent to the signed-in user. Every pending invitation from that organization to the same address is declined and no longer prompts the user.',
+  })
+  @ApiParam({ name: 'id', description: 'Invitation ID' })
+  async declineInvitation(
+    @Param('id') invitationId: string,
+    @UserId() userId: string,
+  ) {
+    return declineInvitation({ invitationId, userId });
   }
 
   @Get('oauth-consent')
