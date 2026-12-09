@@ -3,6 +3,7 @@ import type { Prisma } from '@db';
 export type SharedAssessmentRow = {
   website: string;
   approved: boolean;
+  tenantSubmitted: boolean;
   riskAssessmentData: Prisma.JsonValue | null;
   riskAssessmentVersion: string | null;
   riskAssessmentUpdatedAt: Date | null;
@@ -23,15 +24,47 @@ export type ResolvedAssessment = {
 };
 
 /**
- * The shared row a reader may use: a reviewed (approved) row first. Tenant
- * research no longer writes shared rows, so an unapproved row only holds
- * catalogue or pre-existing data.
+ * Prisma filter for the shared rows another organization may read: catalogue
+ * rows and reviewed rows. A row a tenant submitted stays hidden until approved.
  */
-export function pickSharedAssessmentRow<
-  T extends { approved: boolean; riskAssessmentData: unknown },
->(rows: T[]): T | null {
-  const withData = rows.filter((row) => row.riskAssessmentData !== null);
-  return withData.find((row) => row.approved) ?? withData[0] ?? null;
+export const TRUSTED_SHARED_VENDOR_WHERE = {
+  OR: [{ tenantSubmitted: false }, { approved: true }],
+} satisfies Prisma.GlobalVendorsWhereInput;
+
+type ProvenanceRow = {
+  approved: boolean;
+  tenantSubmitted: boolean;
+  riskAssessmentData: unknown;
+};
+
+function isTrustedSharedRow(row: ProvenanceRow): boolean {
+  return row.approved || !row.tenantSubmitted;
+}
+
+/**
+ * The shared row a reader may use: a reviewed (approved) row first, then a
+ * catalogue row. An unapproved tenant-submitted row is never used.
+ */
+export function pickSharedAssessmentRow<T extends ProvenanceRow>(
+  rows: T[],
+): T | null {
+  const usable = rows.filter(
+    (row) => row.riskAssessmentData !== null && isTrustedSharedRow(row),
+  );
+  return usable.find((row) => row.approved) ?? usable[0] ?? null;
+}
+
+/**
+ * Public trust-portal links and badges use only a reviewed row, never data a
+ * tenant could have written.
+ */
+export function pickApprovedAssessmentRow<T extends ProvenanceRow>(
+  rows: T[],
+): T | null {
+  return (
+    rows.find((row) => row.approved && row.riskAssessmentData !== null) ??
+    null
+  );
 }
 
 /** Catalogue search shows an assessment only from a reviewed row. */

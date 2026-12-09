@@ -44,7 +44,7 @@ import {
   UploadTrustDocumentDto,
 } from './dto/trust-document.dto';
 import { isTrustPortalConfigured } from './is-trust-portal-configured';
-import { pickSharedAssessmentRow } from '../vendors/vendor-assessment-source';
+import { pickApprovedAssessmentRow } from '../vendors/vendor-assessment-source';
 
 interface VercelDomainVerification {
   type: string;
@@ -2029,11 +2029,17 @@ export class TrustPortalService {
             ? null
             : await db.globalVendors.findUnique({
                 where: { website: vendor.website },
-                select: { riskAssessmentData: true, approved: true },
+                select: {
+                  riskAssessmentData: true,
+                  approved: true,
+                  tenantSubmitted: true,
+                },
               });
+          // Badges reach the public trust portal, so only the org's own data
+          // or a reviewed row may set them.
           const riskAssessmentData =
             vendor.riskAssessmentData ??
-            pickSharedAssessmentRow(globalVendor ? [globalVendor] : [])
+            pickApprovedAssessmentRow(globalVendor ? [globalVendor] : [])
               ?.riskAssessmentData;
 
           if (riskAssessmentData) {

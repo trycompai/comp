@@ -1,4 +1,5 @@
 import {
+  pickApprovedAssessmentRow,
   pickSharedAssessmentRow,
   resolveVendorAssessment,
   withoutUnreviewedAssessment,
@@ -10,6 +11,7 @@ const row = (
 ): SharedAssessmentRow => ({
   website: 'https://acme.com',
   approved: false,
+  tenantSubmitted: false,
   riskAssessmentData: null,
   riskAssessmentVersion: null,
   riskAssessmentUpdatedAt: null,
@@ -67,6 +69,35 @@ describe('resolveVendorAssessment', () => {
 describe('pickSharedAssessmentRow', () => {
   it('ignores rows without data', () => {
     expect(pickSharedAssessmentRow([row({ approved: true })])).toBe(null);
+  });
+
+  it('never uses an unapproved tenant-submitted row', () => {
+    const poisoned = row({ tenantSubmitted: true, riskAssessmentData: { x: 1 } });
+    expect(pickSharedAssessmentRow([poisoned])).toBe(null);
+    expect(
+      resolveVendorAssessment({ vendor: vendorB, sharedRows: [poisoned] })
+        .riskAssessmentData,
+    ).toBe(null);
+  });
+
+  it('uses a tenant-submitted row once approved, and a catalogue row', () => {
+    const reviewed = row({
+      tenantSubmitted: true,
+      approved: true,
+      riskAssessmentData: { x: 1 },
+    });
+    const catalogue = row({ riskAssessmentData: { y: 1 } });
+    expect(pickSharedAssessmentRow([reviewed])).toBe(reviewed);
+    expect(pickSharedAssessmentRow([catalogue])).toBe(catalogue);
+  });
+});
+
+describe('pickApprovedAssessmentRow', () => {
+  it('uses only approved rows with data', () => {
+    const catalogue = row({ riskAssessmentData: { y: 1 } });
+    const approved = row({ approved: true, riskAssessmentData: { x: 1 } });
+    expect(pickApprovedAssessmentRow([catalogue])).toBe(null);
+    expect(pickApprovedAssessmentRow([catalogue, approved])).toBe(approved);
   });
 });
 

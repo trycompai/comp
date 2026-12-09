@@ -21,7 +21,11 @@ import {
   persistOrgVendorAssessment,
 } from './vendor-risk-assessment/org-assessment-persistence';
 import { canonicalResearchOrigin } from './vendor-risk-assessment/research-input';
-import { pickSharedAssessmentRow } from '../../vendors/vendor-assessment-source';
+import {
+  pickApprovedAssessmentRow,
+  pickSharedAssessmentRow,
+  TRUSTED_SHARED_VENDOR_WHERE,
+} from '../../vendors/vendor-assessment-source';
 import type { ResearchMessage } from './vendor-risk-assessment/metadata-types';
 import {
   buildFrameworkChecklist,
@@ -372,8 +376,8 @@ export const vendorRiskAssessmentTask: Task<
       };
     }
 
-    // Check GlobalVendors for existing risk assessment using domain-based lookup
-    // Find ALL duplicates to update them all (not just the most recent)
+    // The org's own research first, else a trusted shared row: a catalogue
+    // row or a reviewed one, never another tenant's unapproved submission.
     const domain = extractDomain(vendor.website);
     const globalVendors = domain
       ? await db.globalVendors.findMany({
@@ -381,10 +385,12 @@ export const vendorRiskAssessmentTask: Task<
             website: {
               contains: domain,
             },
+            ...TRUSTED_SHARED_VENDOR_WHERE,
           },
           select: {
             website: true,
             approved: true,
+            tenantSubmitted: true,
             riskAssessmentVersion: true,
             riskAssessmentUpdatedAt: true,
             riskAssessmentData: true,
@@ -505,9 +511,15 @@ export const vendorRiskAssessmentTask: Task<
       }
 
       // Extract compliance badges and logo from cached GlobalVendors data
-      const cachedBadges = globalVendor?.riskAssessmentData
+      // Badges are shown on the public trust portal, so they come only from
+      // the org's own research or a reviewed row.
+      const badgeSource =
+        vendor.riskAssessmentData !== null
+          ? vendor
+          : pickApprovedAssessmentRow(globalVendors);
+      const cachedBadges = badgeSource?.riskAssessmentData
         ? extractComplianceBadges(
-            globalVendor.riskAssessmentData as Prisma.InputJsonValue,
+            badgeSource.riskAssessmentData as Prisma.InputJsonValue,
           )
         : null;
       const cachedLogoUrl = generateLogoUrl(vendor.website);

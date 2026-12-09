@@ -61,6 +61,8 @@ describe('TrustPortalService getAllVendorsWithSync compliance badges', () => {
 
     mockDb.vendor.findMany.mockResolvedValue([baseVendor]);
     mockDb.globalVendors.findUnique.mockResolvedValue({
+      approved: true,
+      tenantSubmitted: false,
       riskAssessmentData: { certifications },
     });
     mockDb.vendor.update.mockImplementation(
@@ -94,6 +96,8 @@ describe('TrustPortalService getAllVendorsWithSync compliance badges', () => {
 
     mockDb.vendor.findMany.mockResolvedValue([baseVendor]);
     mockDb.globalVendors.findUnique.mockResolvedValue({
+      approved: true,
+      tenantSubmitted: false,
       riskAssessmentData: {
         certifications: [
           { type: 'ISO/IEC 27001:2022', status: 'verified' },
@@ -117,6 +121,37 @@ describe('TrustPortalService getAllVendorsWithSync compliance badges', () => {
 
     expect(badgeTypes).toContain('iso27001');
     expect(badgeTypes).toContain('gdpr');
+  });
+
+  it('does not take badges from an unreviewed shared row', async () => {
+    const baseVendor = {
+      id: 'vnd_acme',
+      name: 'Acme',
+      description: null,
+      website: 'acme.com',
+      showOnTrustPortal: true,
+      logoUrl: 'https://logo.example/acme.png',
+      complianceBadges: null,
+      trustPortalOrder: 0,
+    };
+    mockDb.vendor.findMany.mockResolvedValue([baseVendor]);
+    mockDb.globalVendors.findUnique.mockResolvedValue({
+      approved: false,
+      tenantSubmitted: true,
+      riskAssessmentData: {
+        certifications: [{ type: 'SOC 2 Type II', status: 'verified' }],
+      },
+    });
+    mockDb.vendor.update.mockImplementation(
+      async ({ data }: { data: Record<string, unknown> }) => ({
+        ...baseVendor,
+        ...data,
+      }),
+    );
+
+    const result = await service.getAllVendorsWithSync('org_1');
+
+    expect(result[0].complianceBadges).toBeNull();
   });
 
   it('maps "ISO 9001:2015" to the iso9001 badge', async () => {

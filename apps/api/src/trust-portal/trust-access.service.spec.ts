@@ -136,6 +136,8 @@ describe('TrustAccessService getPublicVendors compliance badges (CS-688)', () =>
     mockDb.globalVendors.findMany.mockResolvedValue([
       {
         website: 'scaleway.com',
+        approved: true,
+        tenantSubmitted: false,
         riskAssessmentData: {
           certifications: [
             { type: 'ISO/IEC 27001:2022', status: 'verified' },
@@ -151,6 +153,41 @@ describe('TrustAccessService getPublicVendors compliance badges (CS-688)', () =>
 
     expect(types).toContain('iso27001');
     expect(types).toContain('gdpr');
+  });
+
+  it('reads only reviewed shared rows for public links and badges', async () => {
+    mockDb.vendor.findMany.mockResolvedValue([
+      {
+        id: 'vnd_acme',
+        name: 'Acme',
+        description: null,
+        website: 'acme.com',
+        logoUrl: null,
+        complianceBadges: null,
+        riskAssessmentData: null,
+      },
+    ]);
+    mockDb.globalVendors.findMany.mockResolvedValue([
+      {
+        website: 'acme.com',
+        approved: false,
+        tenantSubmitted: true,
+        riskAssessmentData: {
+          links: [{ url: 'https://acme.com/evil' }],
+          certifications: [{ type: 'SOC 2', status: 'verified' }],
+        },
+      },
+    ]);
+
+    const result = await service.getPublicVendors('capawesome');
+
+    expect(mockDb.globalVendors.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ approved: true }),
+      }),
+    );
+    expect(result[0].website).toBe('acme.com');
+    expect(result[0].complianceBadges).toEqual([]);
   });
 
   it('keeps the stored badges when there is no derivable cert data', async () => {

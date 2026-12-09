@@ -7,7 +7,7 @@ import {
 import { db } from '@db';
 import { randomBytes } from 'crypto';
 import { extractComplianceBadges } from './cert-badge-mapper';
-import { pickSharedAssessmentRow } from '../vendors/vendor-assessment-source';
+import { pickApprovedAssessmentRow } from '../vendors/vendor-assessment-source';
 import { isUrlTiedToVendor } from '../trigger/vendor/vendor-risk-assessment/research-input';
 import {
   extractVendorDomain,
@@ -23,6 +23,7 @@ import {
 import { TrustEmailService } from './email.service';
 import { enqueueTrustAccessSubmission } from './trust-access-submission';
 import { buildTrustPortalBaseUrl } from './trust-access-url';
+import { GRANT_READ_SELECT } from './trust-access-grant-select';
 import { NdaPdfService } from './nda-pdf.service';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { PolicyPdfRendererService } from './policy-pdf-renderer.service';
@@ -233,7 +234,7 @@ export class TrustAccessService {
             user: { select: { name: true, email: true } },
           },
         },
-        grant: true,
+        grant: { select: GRANT_READ_SELECT },
       },
     });
 
@@ -601,7 +602,8 @@ export class TrustAccessService {
           organizationId,
         },
       },
-      include: {
+      select: {
+        ...GRANT_READ_SELECT,
         accessRequest: {
           select: {
             name: true,
@@ -1247,7 +1249,7 @@ export class TrustAccessService {
     return {
       friendlyUrl,
       faviconUrl,
-      securityQuestionnaireEnabled: trust?.securityQuestionnaireEnabled ?? true,
+      securityQuestionnaireEnabled: trust?.securityQuestionnaireEnabled ?? false,
     };
   }
 
@@ -1280,8 +1282,7 @@ export class TrustAccessService {
    * Whether the AI-assisted Security Questionnaire is enabled for an
    * organization, keyed by organizationId (used by token-authenticated
    * questionnaire endpoints, which already have the organizationId resolved
-   * from the access token). Defaults to enabled when the Trust row does not
-   * exist yet, matching getPublicSecurityQuestionnaireEnabled's semantics.
+   * from the access token). Off unless the organization turned it on.
    */
   async isSecurityQuestionnaireEnabledForOrganization(
     organizationId: string,
@@ -1291,7 +1292,7 @@ export class TrustAccessService {
       select: { securityQuestionnaireEnabled: true },
     });
 
-    return trust?.securityQuestionnaireEnabled ?? true;
+    return trust?.securityQuestionnaireEnabled ?? false;
   }
 
   private async validateAccessToken(token: string) {
@@ -2449,7 +2450,7 @@ export class TrustAccessService {
       securityQuestionnaireEnabled: true,
     });
 
-    return trust?.securityQuestionnaireEnabled ?? true;
+    return trust?.securityQuestionnaireEnabled ?? false;
   }
 
   async getPublicCustomLinks(friendlyUrl: string) {
@@ -2548,10 +2549,11 @@ export class TrustAccessService {
     // Fetch GlobalVendors data for trust portal URLs
     const globalVendors = websiteList.length
       ? await db.globalVendors.findMany({
-          where: { website: { in: websiteList } },
+          where: { website: { in: websiteList }, approved: true },
           select: {
             website: true,
             approved: true,
+            tenantSubmitted: true,
             riskAssessmentData: true,
           },
         })
@@ -2569,7 +2571,7 @@ export class TrustAccessService {
       if (vendor.website) {
         const shared = globalVendorMap.get(vendor.website);
         const riskData =
-          ownData ?? pickSharedAssessmentRow(shared ? [shared] : [])?.riskAssessmentData;
+          ownData ?? pickApprovedAssessmentRow(shared ? [shared] : [])?.riskAssessmentData;
         if (riskData && typeof riskData === 'object' && riskData !== null) {
           const parsed = riskData as Record<string, unknown>;
           const vendorDomain = extractVendorDomain(vendor.website);
