@@ -5,6 +5,7 @@ import { isUserUnsubscribed } from '@trycompai/email';
 import { triggerEmail } from '../email/trigger-email';
 import { TaskItemMentionedEmail } from '../email/templates/task-item-mentioned';
 import { NovuService } from '../notifications/novu.service';
+import { findTaskItemEntityName } from './task-item-entity-scope';
 
 @Injectable()
 export class TaskItemMentionNotifierService {
@@ -68,20 +69,16 @@ export class TaskItemMentionNotifierService {
       });
       const mentionedUsers = mentionedMembers.map((m) => m.user);
 
-      // Get entity name for context
-      let entityName = '';
-      if (entityType === 'risk') {
-        const risk = await db.risk.findUnique({
-          where: { id: entityId },
-          select: { title: true },
-        });
-        entityName = risk?.title || 'Unknown Risk';
-      } else if (entityType === 'vendor') {
-        const vendor = await db.vendor.findUnique({
-          where: { id: entityId },
-          select: { name: true },
-        });
-        entityName = vendor?.name || 'Unknown Vendor';
+      const entityName = await findTaskItemEntityName({
+        entityType,
+        entityId,
+        organizationId,
+      });
+      if (entityName === null) {
+        this.logger.warn(
+          `Skipping mention notifications: ${entityType} ${entityId} not found in organization ${organizationId}`,
+        );
+        return;
       }
 
       // Convert entity type to correct route path

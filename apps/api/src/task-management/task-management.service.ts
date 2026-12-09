@@ -22,6 +22,7 @@ import { TaskItemAssignmentNotifierService } from './task-item-assignment-notifi
 import { TaskItemMentionNotifierService } from './task-item-mention-notifier.service';
 import { TaskItemAuditService } from './task-item-audit.service';
 import { extractMentionedUserIds } from './utils/extract-mentions';
+import { findTaskItemEntityName } from './task-item-entity-scope';
 
 @Injectable()
 export class TaskManagementService {
@@ -303,6 +304,17 @@ export class TaskManagementService {
     try {
       // Resolve the actor: session user, or an org owner fallback for API keys.
       const actor = await this.resolveActorMember(organizationId, authContext);
+
+      const entityName = await findTaskItemEntityName({
+        entityType: createTaskItemDto.entityType,
+        entityId: createTaskItemDto.entityId,
+        organizationId,
+      });
+      if (entityName === null) {
+        throw new BadRequestException(
+          'Entity not found in this organization',
+        );
+      }
 
       if (createTaskItemDto.assigneeId) {
         const assigneeMember = await db.member.findFirst({

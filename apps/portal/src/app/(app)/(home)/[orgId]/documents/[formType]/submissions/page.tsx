@@ -1,11 +1,11 @@
-import { auth } from '@/app/lib/auth';
 import { env } from '@/env.mjs';
 import { db } from '@db/server';
 import { Breadcrumb, PageLayout } from '@trycompai/design-system';
 import { headers as getHeaders } from 'next/headers';
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { evidenceFormDefinitions, evidenceFormTypeSchema } from '../../forms';
+import { requirePortalMember } from '../require-portal-member';
 import { PortalSubmissionsClient } from './PortalSubmissionsClient';
 
 type SubmissionRow = {
@@ -30,6 +30,8 @@ export default async function PortalSubmissionsPage({
   searchParams: Promise<{ success?: string }>;
 }) {
   const { orgId, formType } = await params;
+  await requirePortalMember({ orgId });
+
   const queryParams = await searchParams;
   const parsedType = evidenceFormTypeSchema.safeParse(formType);
   if (!parsedType.success) {
@@ -60,12 +62,6 @@ export default async function PortalSubmissionsPage({
   }
 
   const reqHeaders = await getHeaders();
-  const session = await auth.api.getSession({ headers: reqHeaders });
-
-  if (!session?.user?.id) {
-    redirect('/auth');
-  }
-
   const apiUrl = env.NEXT_PUBLIC_API_URL || 'http://localhost:3333';
   const cookie = reqHeaders.get('cookie') ?? '';
 

@@ -14,6 +14,9 @@ export interface PurgeSnapshot {
     subscriptionId: string | null;
   };
   s3KeysByBucket: PurgeS3KeysByBucket;
+  // Keys from columns a tenant can set to any string (Organization.logo via
+  // better-auth). The purge trusts these only under the organization prefix.
+  tenantWrittenS3Keys?: PurgeS3KeysByBucket;
   knowledgeBaseDocumentIds: string[];
   manualAnswerIds: string[];
   integrations: { id: string; provider: string }[];

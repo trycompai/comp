@@ -29,11 +29,11 @@ function isCustomReqOnInstance(
   return req.frameworkInstanceId === instance.id;
 }
 
-const controlInclude = {
+const controlInclude = (organizationId: string) => ({
   policies: {
     // Hide both sync-archived (archivedAt) and user-archived (isArchived)
     // policies — matching the documented Policy visibility rule.
-    where: { archivedAt: null, isArchived: false },
+    where: { archivedAt: null, isArchived: false, organizationId },
     select: { status: true, id: true, name: true },
   },
   tasks: {
@@ -54,7 +54,7 @@ const controlInclude = {
       },
     },
   },
-} satisfies Prisma.ControlInclude;
+} satisfies Prisma.ControlInclude);
 
 @Injectable()
 export class ControlsService {
@@ -86,7 +86,7 @@ export class ControlsService {
         orderBy,
         skip: (options.page - 1) * options.perPage,
         take: options.perPage,
-        include: controlInclude,
+        include: controlInclude(organizationId),
       }),
       db.control.count({ where }),
     ]);
@@ -109,7 +109,9 @@ export class ControlsService {
     const control = await db.control.findUnique({
       where: { id: controlId, organizationId },
       include: {
-        policies: { where: { archivedAt: null, isArchived: false } },
+        policies: {
+          where: { archivedAt: null, isArchived: false, organizationId },
+        },
         tasks: { where: { archivedAt: null } },
         controlDocumentTypes: true,
         requirementsMapped: {
@@ -214,7 +216,9 @@ export class ControlsService {
     const control = await db.control.findUnique({
       where: { id: controlId, organizationId },
       include: {
-        policies: { where: { archivedAt: null, isArchived: false } },
+        policies: {
+          where: { archivedAt: null, isArchived: false, organizationId },
+        },
         tasks: { where: { archivedAt: null } },
         controlDocumentTypes: true,
         frameworkPolicyLinks: {

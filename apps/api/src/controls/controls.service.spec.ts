@@ -241,7 +241,13 @@ describe('ControlsService', () => {
       expect(mockDb.control.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({
           include: expect.objectContaining({
-            policies: { where: { archivedAt: null, isArchived: false } },
+            policies: {
+              where: {
+                archivedAt: null,
+                isArchived: false,
+                organizationId: expect.any(String),
+              },
+            },
           }),
         }),
       );
@@ -269,7 +275,13 @@ describe('ControlsService', () => {
       expect(mockDb.control.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({
           include: expect.objectContaining({
-            policies: { where: { archivedAt: null, isArchived: false } },
+            policies: {
+              where: {
+                archivedAt: null,
+                isArchived: false,
+                organizationId: expect.any(String),
+              },
+            },
             frameworkPolicyLinks: expect.objectContaining({
               where: {
                 frameworkInstanceId: 'fi_1',
