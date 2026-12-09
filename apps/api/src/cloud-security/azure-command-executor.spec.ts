@@ -1,5 +1,6 @@
 import type { AzureApiStep } from './azure-ai-remediation.prompt';
 import {
+  armRequestUrl,
   asyncPollUrlProblem,
   executeAzurePlanSteps,
 } from './azure-command-executor';
@@ -115,6 +116,68 @@ describe('executeAzurePlanSteps', () => {
     });
     const poll = fetchMock.mock.calls.find(([url]) => url === POLL);
     expect(poll?.[1]).toMatchObject({ method: 'GET' });
+  });
+
+  it.each([
+    RG_URL.replace('management.azure.com', 'management.azure.com:8443'),
+    RG_URL.replace('management.azure.com', 'user:pass@management.azure.com'),
+  ])('sends no request for %s', async (url) => {
+    const result = await executeAzurePlanSteps({
+      steps: [{ method: 'GET', url, purpose: 'Read the resource group' }],
+      accessToken: 'token',
+      phase: 'read',
+      scope,
+    });
+
+    expect(result.results[0].success).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends the step path and query to the ARM origin', async () => {
+    fetchMock.mockResolvedValue(json(200, { name: 'compai-security' }));
+
+    await executeAzurePlanSteps({
+      steps: [
+        {
+          method: 'GET',
+          url: RG_URL,
+          queryParams: { $expand: 'tags' },
+          purpose: 'Read the resource group',
+        },
+      ],
+      accessToken: 'token',
+      phase: 'read',
+      scope,
+    });
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      `${RG_URL}&%24expand=tags`,
+    ]);
+  });
+});
+
+describe('armRequestUrl', () => {
+  it('keeps the ARM host, the path and the query', () => {
+    expect(armRequestUrl(new URL(RG_URL))).toBe(RG_URL);
+    expect(
+      armRequestUrl(
+        new URL(
+          `https://management.azure.com/subscriptions/${SUB}/resourceGroups/a%20b?$filter=name eq 'x'`,
+        ),
+      ),
+    ).toBe(
+      `https://management.azure.com/subscriptions/${SUB}/resourceGroups/a%20b?%24filter=name%20eq%20'x'`,
+    );
+  });
+
+  it('never changes the host', () => {
+    const url = armRequestUrl(
+      new URL('https://management.azure.com//example.com/a%2F..%2Fb?x=1#y'),
+    );
+    expect(new URL(url).host).toBe('management.azure.com');
+    expect(url).toBe(
+      'https://management.azure.com//example.com/a%2F..%2Fb?x=1',
+    );
   });
 });
 
