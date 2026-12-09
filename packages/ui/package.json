@@ -308,6 +308,10 @@
       "types": "./dist/components/editor/selectors/text-buttons.d.ts",
       "import": "./dist/components/editor/selectors/text-buttons.js"
     },
+    "./editor/utils/download-attachment": {
+      "types": "./dist/components/editor/utils/download-attachment.d.ts",
+      "import": "./dist/components/editor/utils/download-attachment.js"
+    },
     "./editor/utils/linkify-content": {
       "types": "./dist/components/editor/utils/linkify-content.d.ts",
       "import": "./dist/components/editor/utils/linkify-content.js"
