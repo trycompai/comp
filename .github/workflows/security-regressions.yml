@@ -116,12 +116,25 @@ jobs:
           src/tasks/task-approver.spec.ts
           src/attachments/attachment-scope.spec.ts
           src/policies/policies-member-scope.spec.ts
+          src/policies/policy-control-links.spec.ts
+          src/policies/policy-pdf-pointer.spec.ts
+          src/policies/policy-pdf-upload-pointer.spec.ts
+          src/policies/policy-pdf-publish-flow.spec.ts
+          src/controls/control-policy-scope.spec.ts
+          src/task-management/task-management.service.org-scope.spec.ts
+          src/task-management/task-item-mention-notifier.org-scope.spec.ts
+          src/device-agent/device-agent-bound-org.spec.ts
+          src/admin-organizations/purge-organization-external.service.spec.ts
+          src/auth/organization-logo-route-policy.spec.ts
           src/questionnaire/utils/export-generator-csv.spec.ts
           src/assistant-chat/refuse-remote-downloads.spec.ts
           src/vector-store/lib/core/delete-embeddings.spec.ts
           src/vector-store/lib/core/find-similar-live-sources.spec.ts
           src/auth/hybrid-auth-request-org.spec.ts
           src/integration-platform/controllers/oauth.controller.spec.ts
+          src/integration-platform/utils/assert-check-mapped-to-task.spec.ts
+          src/integration-platform/services/task-integration-checks.service.spec.ts
+          src/vector-store/lib/core/find-similar-audience.spec.ts
           src/email
           src/questionnaire/questionnaire.controller.spec.ts
           src/auth/hybrid-auth.banned-and-skip-org.spec.ts
@@ -141,7 +154,9 @@ jobs:
           src/tasks/task-notifier.service.spec.ts
           src/task-management/task-item-mention-notifier.service.spec.ts
           src/notifications/check-unsubscribe.spec.ts
-          src/trigger/integration-platform/run-org-integration-checks.spec.ts --runInBand
+          src/trigger/integration-platform/run-org-integration-checks.spec.ts
+          src/admin-feature-flags
+          src/notifications/novu-subscriber.spec.ts --runInBand
       - name: Apply every migration to an empty database
         working-directory: packages/db
         run: bunx prisma migrate deploy
@@ -182,6 +197,7 @@ jobs:
           'src/app/api/policies/[policyId]/chat/refuse-remote-downloads.test.ts'
           src/app/unsubscribe/page.test.tsx
           src/lib/unsubscribe.test.ts
+          src/lib/logo-key.test.ts
           'src/app/(app)/setup/actions/setup-session-actions.test.ts'
           src/lib/api-organization-context.test.ts
           src/proxy.test.ts
@@ -193,12 +209,32 @@ jobs:
           'src/app/(app)/[orgId]/page-route-guards.test.tsx'
           src/trigger/tasks/task/scheduled-notification-recipients.test.ts
           'src/app/(app)/[orgId]/people/all/components/invite-batches.test.ts'
+          'src/app/api/policies/[policyId]/edit-section/route.test.ts'
+          src/app/api/integrations/relevant-tasks/route.test.ts
+          src/lib/ai-rate-limit.test.ts
+          'src/app/(app)/[orgId]/policies/[policyId]/editor/tools/policy-tools.test.ts'
+          src/components/ai-elements/message.test.tsx
+          src/app/posthog.test.ts
+          src/components/notifications/notification-bell.test.tsx
+          src/instrumentation-client.test.ts
+          'src/app/(app)/[orgId]/settings/api-keys/components/table/CreateApiKeySheet.test.tsx'
+          'src/app/(app)/[orgId]/settings/secrets/components/table/SecretsTable.test.tsx'
+      - name: Integration check outbound destination regressions
+        working-directory: packages/integration-platform
+        run: bun test src/runtime/__tests__/outbound-policy.test.ts src/runtime/__tests__/allowed-private-networks.test.ts src/runtime/__tests__/check-context.test.ts
+      - name: Editor attachment preview regressions
+        working-directory: packages/ui
+        run: >-
+          bunx vitest run
+          src/components/editor/extensions/file-attachment-view.test.tsx
+          src/components/editor/utils/safe-attachment-url.test.ts
       - name: Portal policy regressions
         working-directory: apps/portal
         run: >-
           bunx vitest run
           'src/app/(app)/(home)/[orgId]/policy/[policyId]/page.test.tsx'
           src/app/api/portal/policy-access.test.ts
+          'src/app/(app)/(home)/[orgId]/documents/[formType]/page.test.tsx'
           src/lib/portal-policy-security.test.ts
           src/utils/fleet-label-hosts.test.ts
           src/app/api/download-agent/utils.test.ts
@@ -214,6 +250,17 @@ jobs:
       - name: Device agent reporting consent regressions
         working-directory: packages/device-agent
         run: bunx vitest run src/main/auth.spec.ts src/main/store.spec.ts
+      - name: Device agent packaging hardening regressions
+        working-directory: packages/device-agent
+        run: bunx vitest run src/packaging-hardening.spec.ts
+      - name: Questionnaire extension decision and insert scope regressions
+        working-directory: apps/browser-extension/security-questionnaire-ext
+        run: >-
+          bunx vitest run --environment jsdom
+          src/lib/background/insert-scope.test.ts
+          src/lib/background/handlers-sender.test.ts
+          src/lib/dom/visible-decision.test.ts
+          src/lib/dom/attribute-lookup.test.ts
       - name: Install standalone MCP dependencies
         working-directory: apps/mcp-server
         run: |

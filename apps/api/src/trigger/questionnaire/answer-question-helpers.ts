@@ -2,7 +2,10 @@ import {
   findSimilarContent,
   findSimilarContentBatch,
 } from '@/vector-store/lib';
-import type { SimilarContentResult } from '@/vector-store/lib';
+import type {
+  RetrievalOptions,
+  SimilarContentResult,
+} from '@/vector-store/lib';
 import { openai } from '@ai-sdk/openai';
 import { logger } from '@trigger.dev/sdk';
 import { generateText } from 'ai';
@@ -129,10 +132,15 @@ function isNoEvidenceAnswer(answer: string): boolean {
 export async function generateAnswerWithRAG(
   question: string,
   organizationId: string,
+  retrieval: RetrievalOptions = {},
 ): Promise<AnswerWithSources> {
   try {
     // Find similar content from vector database
-    const similarContent = await findSimilarContent(question, organizationId);
+    const similarContent = await findSimilarContent(
+      question,
+      organizationId,
+      retrieval,
+    );
 
     logger.info('Vector search results', {
       question: question.substring(0, 100),
@@ -214,6 +222,7 @@ export async function generateAnswerWithRAG(
 export async function generateAnswerWithRAGBatch(
   questions: string[],
   organizationId: string,
+  retrieval: RetrievalOptions = {},
 ): Promise<AnswerWithSources[]> {
   if (questions.length === 0) {
     return [];
@@ -232,6 +241,7 @@ export async function generateAnswerWithRAGBatch(
     const allSimilarContent = await findSimilarContentBatch(
       questions,
       organizationId,
+      retrieval,
     );
     const searchTime = Date.now() - searchStartTime;
 

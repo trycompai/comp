@@ -26,6 +26,7 @@ import { ensureActiveOrganization } from './auth';
 import { generateQueueItemsInBatches } from './batch-generation';
 import { insertAnswersIntoTab } from './insert-answers';
 import { loadTabQueue, saveTabQueue } from './queue-store';
+import { requireTabInQueueScope } from './tab-scope';
 import {
   insertSheetAnswersWithApi,
   prepareSheetPaste,
@@ -159,7 +160,8 @@ async function generateAll(tabId: number): Promise<BackgroundResponse> {
 
 async function insertApproved(tabId: number): Promise<BackgroundResponse> {
   const queue = await requireQueue(tabId);
-  const confirmation = await getInsertConfirmation(queue);
+  const host = await requireTabInQueueScope({ tabId, queue });
+  const confirmation = await getInsertConfirmation({ queue, host });
   if (confirmation) return { ok: false, confirmation };
 
   const requests = getApprovedInsertRequests(queue);
@@ -182,12 +184,13 @@ async function insertSingle(
   const queue = await requireQueue(tabId);
   const item = queue.items.find((entry) => entry.id === itemId);
   if (!item?.answer) throw new Error('No answer is ready to insert.');
-  const confirmation = await getInsertConfirmation(queue);
+  const host = await requireTabInQueueScope({ tabId, queue });
+  const confirmation = await getInsertConfirmation({ queue, host });
   if (confirmation) return { ok: false, confirmation };
 
   const insertedFieldIds = await insertAnswersIntoTab({
     tabId,
-    answers: [{ fieldId: item.fieldId, answer: item.answer }],
+    answers: [{ fieldId: item.fieldId, answer: item.answer, question: item.question }],
   });
   const updated = markQueueItemsInserted({
     queue,
@@ -229,19 +232,22 @@ async function generateAnswerForItem(params: {
   }
 }
 
-async function getInsertConfirmation(
-  queue: TabQuestionQueue,
-): Promise<DomainConfirmationRequest | null> {
+async function getInsertConfirmation(params: {
+  queue: TabQuestionQueue;
+  host: string;
+}): Promise<DomainConfirmationRequest | null> {
   const auth = await ensureActiveOrganization();
-  return getDomainConfirmation({ auth, queue });
+  return getDomainConfirmation({ auth, queue: params.queue, host: params.host });
 }
 
 async function getDomainConfirmation(params: {
   auth: { selectedOrganizationId: string; organizations: AuthState['organizations'] };
   queue: TabQuestionQueue;
+  host?: string;
 }): Promise<DomainConfirmationRequest | null> {
+  const host = params.host ?? params.queue.host;
   const confirmed = await isDomainConfirmed({
-    host: params.queue.host,
+    host,
     organizationId: params.auth.selectedOrganizationId,
   });
   if (confirmed) return null;
@@ -250,7 +256,7 @@ async function getDomainConfirmation(params: {
     (entry) => entry.id === params.auth.selectedOrganizationId,
   );
   return {
-    host: params.queue.host,
+    host,
     organizationId: params.auth.selectedOrganizationId,
     organizationName: org?.name ?? 'selected organization',
   };

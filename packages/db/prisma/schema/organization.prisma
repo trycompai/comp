@@ -128,5 +128,7 @@ model Organization {
   offboardingChecklistCompletions  OffboardingChecklistCompletion[]
   offboardingAccessRevocations     OffboardingAccessRevocation[]
 
+  featureFlags OrganizationFeatureFlag[]
+
   @@index([slug])
 }

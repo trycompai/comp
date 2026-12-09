@@ -17,6 +17,8 @@ jest.mock('@db', () => ({
     member: {
       findFirst: jest.fn(),
     },
+    vendor: { findFirst: jest.fn().mockResolvedValue({ name: 'Vendor' }) },
+    risk: { findFirst: jest.fn().mockResolvedValue({ title: 'Risk' }) },
   },
   TaskItemStatus: {
     todo: 'todo',

@@ -37,7 +37,7 @@ jobs:
           bun-version: '1.4.4'
 
       - name: Verify workflow security policy
-        run: bun test ./.github/tests/security-ci.test.ts
+        run: bun test ./.github/tests/security-ci.test.ts ./.github/tests/dockerignore-env.test.ts
 
       - name: Install locked dependencies without lifecycle scripts
         run: bun install --frozen-lockfile --ignore-scripts

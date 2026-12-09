@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { db } from '@db';
 import { PostHogService } from './posthog.service';
 
 export interface FlagState {
@@ -110,29 +111,17 @@ export class AdminFeatureFlagsService {
 
   async listForOrganization(orgId: string): Promise<FlagState[]> {
     const flags = await this.fetchFlagsFromPostHog();
-    const client = this.posthog.getClient();
-
-    if (flags.length === 0 || !client) {
+    if (flags.length === 0) {
       return [];
     }
 
-    // Evaluate all flags in one network call instead of one per flag.
-    const distinctId = `admin-check:${orgId}`;
-    let evaluated: Record<string, string | boolean> = {};
-    try {
-      evaluated = await client.getAllFlags(distinctId, {
-        groups: { organization: orgId },
-        disableGeoip: true,
-      });
-    } catch (err) {
-      this.logger.error(`Failed to evaluate flags for org ${orgId}`, err);
-    }
-
-    // A flag is "on" for this org when the evaluator returns true (boolean
-    // flags) OR any string variant key (multivariate flags — PostHog returns
-    // the variant name for enabled variants, `false` for disabled).
-    const isEnabled = (value: string | boolean | undefined): boolean =>
-      value === true || (typeof value === 'string' && value.length > 0);
+    // The database row is the source of truth: PostHog group properties can
+    // be written by anyone holding the public project key.
+    const rows = await db.organizationFeatureFlag.findMany({
+      where: { organizationId: orgId },
+      select: { flagKey: true, enabled: true },
+    });
+    const enabledByKey = new Map(rows.map((r) => [r.flagKey, r.enabled]));
 
     return flags
       .map((flag) => ({
@@ -140,7 +129,7 @@ export class AdminFeatureFlagsService {
         name: flag.key,
         description: flag.name ?? '',
         active: flag.active,
-        enabled: isEnabled(evaluated[flag.key]),
+        enabled: enabledByKey.get(flag.key) ?? false,
         createdAt: flag.created_at ?? null,
       }))
       .sort((a, b) => {
@@ -167,9 +156,17 @@ export class AdminFeatureFlagsService {
       throw new BadRequestException('flagKey is required');
     }
 
+    await db.organizationFeatureFlag.upsert({
+      where: { organizationId_flagKey: { organizationId: orgId, flagKey } },
+      create: { organizationId: orgId, flagKey, enabled },
+      update: { enabled },
+    });
+
+    // Best-effort mirror so client-side (cosmetic) PostHog flags follow the
+    // admin setting. Server-side gates read the database row above.
     const client = this.posthog.getClient();
     if (!client) {
-      throw new BadRequestException('PostHog is not configured on this environment');
+      return { key: flagKey, enabled };
     }
 
     try {
@@ -184,11 +181,8 @@ export class AdminFeatureFlagsService {
       await client.flush();
     } catch (err) {
       this.logger.error(
-        `Failed to set flag ${flagKey}=${enabled} for org ${orgId}`,
+        `Failed to sync flag ${flagKey}=${enabled} to PostHog for org ${orgId}`,
         err,
-      );
-      throw new BadRequestException(
-        'Unable to update feature flag via PostHog. Please try again.',
       );
     }
 

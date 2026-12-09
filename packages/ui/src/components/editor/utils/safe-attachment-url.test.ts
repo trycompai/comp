@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toSafeAttachmentUrl } from './safe-attachment-url';
+import { toSafeAttachmentUrl, toTrustedStoredAttachmentUrl } from './safe-attachment-url';
 
 describe('toSafeAttachmentUrl', () => {
   it.each([
@@ -25,5 +25,22 @@ describe('toSafeAttachmentUrl', () => {
 
   it.each([undefined, null, 42, {}])('returns null for the non-string value %s', (value) => {
     expect(toSafeAttachmentUrl(value)).toBeNull();
+  });
+});
+
+describe('toTrustedStoredAttachmentUrl', () => {
+  it('keeps a same-origin http(s) URL', () => {
+    const url = `${window.location.origin}/files/a.png`;
+    expect(toTrustedStoredAttachmentUrl(url)).toBe(url);
+  });
+
+  it.each([
+    'https://attacker.example/a.png',
+    'https://files.example.com/bucket/a.png?X-Amz-Signature=abc',
+    'javascript:alert(1)',
+    'data:image/png;base64,AAAA',
+    '',
+  ])('returns null for %s', (url) => {
+    expect(toTrustedStoredAttachmentUrl(url)).toBeNull();
   });
 });

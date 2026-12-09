@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   setMockPermissions,
@@ -31,9 +31,15 @@ vi.mock('@trycompai/ui/hooks', () => ({
   useMediaQuery: vi.fn(() => true),
 }));
 
-vi.mock('./ScopeSelector', () => ({
-  ScopeSelector: () => <div data-testid="scope-selector" />,
-}));
+vi.mock('./ScopeSelector', async () => {
+  const { useEffect } = await import('react');
+  return {
+    ScopeSelector: ({ onScopesChange }: { onScopesChange: (scopes: string[]) => void }) => {
+      useEffect(() => onScopesChange(['control:read']), [onScopesChange]);
+      return <div data-testid="scope-selector" />;
+    },
+  };
+});
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -110,6 +116,21 @@ describe('CreateApiKeySheet permission gating', () => {
 
     const createButton = screen.getByRole('button', { name: /create/i });
     expect(createButton).toBeDisabled();
+  });
+
+  it('marks the plaintext API key for Sentry replay masking', async () => {
+    setMockPermissions(ADMIN_PERMISSIONS);
+    mockCreateApiKey.mockResolvedValue({ key: 'comp_plaintext_key' });
+    render(<CreateApiKeySheet open={true} onOpenChange={vi.fn()} />);
+
+    fireEvent.change(screen.getByPlaceholderText(/enter a name/i), {
+      target: { value: 'CI' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /create/i }));
+
+    const keyElement = await screen.findByText('comp_plaintext_key');
+    expect(keyElement.closest('[data-sentry-mask]')).not.toBeNull();
+    expect(keyElement.closest('[data-sentry-unmask], .sentry-unmask')).toBeNull();
   });
 
   it('does not render anything when sheet is closed', () => {

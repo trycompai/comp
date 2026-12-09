@@ -60,8 +60,9 @@ describe('TaskIntegrationChecksService', () => {
   const baseManifest = {
     id: 'github',
     checks: [
-      { id: CHECK_ID, name: 'Branch Protection' },
-      { id: 'dependabot', name: 'Dependabot' },
+      { id: CHECK_ID, name: 'Branch Protection', taskMapping: 'tpl_code' },
+      { id: 'dependabot', name: 'Dependabot', taskMapping: 'tpl_code' },
+      { id: 'unmapped', name: 'Unmapped', taskMapping: 'tpl_other' },
     ],
   };
 
@@ -85,7 +86,10 @@ describe('TaskIntegrationChecksService', () => {
       slug: 'github',
     });
     mockedGetManifest.mockReturnValue(baseManifest as never);
-    mockedFindTask.mockResolvedValue({ id: TASK_ID } as never);
+    mockedFindTask.mockResolvedValue({
+      id: TASK_ID,
+      taskTemplateId: 'tpl_code',
+    } as never);
     mockConnectionService.updateConnectionMetadata.mockResolvedValue(
       baseConnection as never,
     );
@@ -190,6 +194,22 @@ describe('TaskIntegrationChecksService', () => {
       expect(
         mockConnectionService.updateConnectionMetadata,
       ).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('check mapping', () => {
+    const cases = [
+      ['disconnectCheckFromTask', 'unmapped', 'tpl_code'],
+      ['reconnectCheckToTask', 'unmapped', 'tpl_code'],
+      ['disconnectCheckFromTask', CHECK_ID, null],
+      ['reconnectCheckToTask', CHECK_ID, null],
+    ] as const;
+
+    it.each(cases)('%s rejects check %s for template %s', async (method, checkId, tpl) => {
+      mockedFindTask.mockResolvedValue({ id: TASK_ID, taskTemplateId: tpl } as never);
+      const input = { taskId: TASK_ID, connectionId: CONNECTION_ID, checkId, organizationId: ORG_ID };
+      await expect(service[method](input)).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockConnectionService.updateConnectionMetadata).not.toHaveBeenCalled();
     });
   });
 

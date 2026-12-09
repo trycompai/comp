@@ -673,7 +673,7 @@ describe('PoliciesController', () => {
           where: { id: 'pol_1', organizationId: orgId, archivedAt: null },
           select: expect.objectContaining({
             controls: expect.objectContaining({
-              where: { archivedAt: null },
+              where: { archivedAt: null, organizationId: orgId },
               select: expect.objectContaining({
                 requirementsMapped: expect.objectContaining({
                   where: {
@@ -703,7 +703,11 @@ describe('PoliciesController', () => {
       );
 
       expect(db.control.findMany).toHaveBeenCalledWith({
-        where: { id: { in: ['ctrl_1', 'ctrl_2'] }, organizationId: orgId },
+        where: {
+          id: { in: ['ctrl_1', 'ctrl_2'] },
+          organizationId: orgId,
+          archivedAt: null,
+        },
         select: { id: true },
       });
       expect(db.policy.update).toHaveBeenCalledWith({

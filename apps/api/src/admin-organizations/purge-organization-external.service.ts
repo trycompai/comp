@@ -22,6 +22,7 @@ import type {
   PurgeS3BucketRef,
   PurgeSnapshot,
 } from './purge-organization.types';
+import { isUnderOrganizationPrefix } from '../organization/logo-key';
 
 const BUCKET_ENV: Record<PurgeS3BucketRef, string | undefined> = {
   orgAssets: APP_AWS_ORG_ASSETS_BUCKET,
@@ -137,7 +138,11 @@ export class PurgeOrganizationExternalService {
       const bucket = BUCKET_ENV[ref];
       if (!bucket) continue;
 
-      const keys = new Set<string>(snapshot.s3KeysByBucket[ref] ?? []);
+      const keys = this.ownedSnapshotKeys({
+        organizationId,
+        bucketRef: ref,
+        snapshot,
+      });
 
       let continuationToken: string | undefined;
       do {
@@ -219,12 +224,16 @@ export class PurgeOrganizationExternalService {
       );
       if ((remaining.Contents ?? []).length > 0) return false;
 
-      // Schema-referenced keys may not live under the `${orgId}/` prefix
-      // (legacy uploads, cross-org-shared paths, etc.), so verify each
-      // captured key is actually gone.
-      const keys = snapshot.s3KeysByBucket[ref] ?? [];
+      // Server-written keys may live outside the prefix (legacy uploads), so
+      // verify each one cleanupS3 deleted is gone. Foreign tenant-written
+      // keys were never deleted and are not checked.
+      const keys = this.ownedSnapshotKeys({
+        organizationId,
+        bucketRef: ref,
+        snapshot,
+      });
       for (const key of keys) {
-        if (key.startsWith(`${organizationId}/`)) continue;
+        if (isUnderOrganizationPrefix({ organizationId, key })) continue;
         try {
           await s3Client.send(
             new HeadObjectCommand({ Bucket: bucket, Key: key }),
@@ -243,10 +252,46 @@ export class PurgeOrganizationExternalService {
       | { name?: string; $metadata?: { httpStatusCode?: number } }
       | undefined;
     return (
-      !!e &&
-      (e.name === 'NotFound' ||
-        e.name === 'NoSuchKey' ||
-        e.$metadata?.httpStatusCode === 404)
+      e?.name === 'NotFound' ||
+      e?.name === 'NoSuchKey' ||
+      e?.$metadata?.httpStatusCode === 404
     );
   }
+
+  // The buckets are shared by all tenants. A tenant-written key (e.g.
+  // Organization.logo, set through better-auth) outside the organization's
+  // prefix cannot be proven owned, so it is never deleted. Server-written
+  // keys are trusted wherever they live.
+  private ownedSnapshotKeys({
+    organizationId,
+    bucketRef,
+    snapshot,
+  }: {
+    organizationId: string;
+    bucketRef: PurgeS3BucketRef;
+    snapshot: PurgeSnapshot;
+  }): Set<string> {
+    const keys = new Set<string>();
+    const tenantWritten = new Set(
+      snapshot.tenantWrittenS3Keys?.[bucketRef] ?? [],
+    );
+    let skipped = 0;
+    for (const key of snapshot.s3KeysByBucket[bucketRef] ?? []) {
+      if (
+        tenantWritten.has(key) &&
+        !isUnderOrganizationPrefix({ organizationId, key })
+      ) {
+        skipped += 1;
+        continue;
+      }
+      keys.add(key);
+    }
+    if (skipped > 0) {
+      this.logger.warn(
+        `Purge skipped ${skipped} snapshot key(s) outside the organization prefix in bucket ${bucketRef}`,
+      );
+    }
+    return keys;
+  }
+
 }
