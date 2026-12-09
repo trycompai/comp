@@ -34,7 +34,7 @@ vi.mock('@/components/policies/PolicyAcknowledgmentInvalidationDialog', () => ({
 function PublishAllButton({ signedByCount = 0 }: { signedByCount?: number }) {
   const { handlePublishAllClick, isPublishing, publishAllPoliciesDialog } =
     usePublishAllPoliciesAction({
-      unpublishedPolicies: [{ signedByCount }],
+      unpublishedPolicies: [{ id: 'pol_1', signedByCount }],
     });
 
   return (

@@ -21,6 +21,7 @@ export interface PendingOffboardingResponse {
 
 /** Overview policy summary: the API sends an acknowledgment count, never member ids. */
 export interface PublishablePolicy {
+  id: string;
   signedByCount?: number;
 }
 
