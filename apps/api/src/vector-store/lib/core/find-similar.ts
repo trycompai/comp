@@ -11,6 +11,7 @@ import {
   selectLiveResults,
   type QueryResult,
 } from './select-live-results';
+import type { RetrievalOptions } from './source-audience';
 
 export interface SimilarContentResult {
   id: string;
@@ -50,6 +51,7 @@ export function assertSafeOrganizationId(organizationId: string): void {
 export async function findSimilarContent(
   question: string,
   organizationId: string,
+  { audience = 'internal' }: RetrievalOptions = {},
 ): Promise<SimilarContentResult[]> {
   if (!vectorIndex) {
     logger.warn('Upstash Vector is not configured, returning empty results');
@@ -69,9 +71,14 @@ export async function findSimilarContent(
     // Search in Upstash Vector with server-side organization filtering, then keep
     // the highest-scoring chunks of live sources. Without the cap every chunk
     // above the noise floor reaches the LLM and "Show Sources".
-    const results = await queryIndex({ vector: queryEmbedding, organizationId });
+    const results = await queryIndex({
+      vector: queryEmbedding,
+      organizationId,
+      audience,
+    });
     const [filteredResults] = await selectLiveResults({
       organizationId,
+      audience,
       queries: [{ vector: queryEmbedding, results }],
     });
 
@@ -116,6 +123,7 @@ export async function findSimilarContent(
 export async function findSimilarContentBatch(
   questions: string[],
   organizationId: string,
+  { audience = 'internal' }: RetrievalOptions = {},
 ): Promise<SimilarContentResult[][]> {
   if (!vectorIndex) {
     logger.warn('Upstash Vector is not configured, returning empty results');
@@ -159,6 +167,7 @@ export async function findSimilarContentBatch(
           const results = await queryIndex({
             vector: embedding,
             organizationId,
+            audience,
           });
           return { index, results };
         } catch (error) {
@@ -176,6 +185,7 @@ export async function findSimilarContentBatch(
     // Step 3: Keep each question's highest-scoring chunks of live sources
     const allFilteredResults = await selectLiveResults({
       organizationId,
+      audience,
       queries: queryResults.map(({ index, results }) => ({
         vector: embeddings[index] ?? [],
         results,

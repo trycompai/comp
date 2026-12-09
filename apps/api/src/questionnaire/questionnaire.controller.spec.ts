@@ -414,6 +414,7 @@ describe('QuestionnaireController', () => {
       ).toHaveBeenCalledWith('org_1');
       expect(service.autoAnswerAndExport).toHaveBeenCalledWith(
         expect.objectContaining({ organizationId: 'org_1' }),
+        { audience: 'external' },
       );
     });
 

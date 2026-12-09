@@ -23,6 +23,7 @@ import { db, Prisma } from '@db';
 import {
   syncManualAnswerToVector,
   syncOrganizationEmbeddings,
+  type RetrievalOptions,
 } from '@/vector-store/lib';
 import AdmZip from 'adm-zip';
 
@@ -111,6 +112,7 @@ export class QuestionnaireService {
 
   async autoAnswerAndExport(
     dto: ExportQuestionnaireDto,
+    retrieval: RetrievalOptions = { audience: 'internal' },
   ): Promise<QuestionnaireExportResult> {
     let uploadInfo: { s3Key: string; fileSize: number } | null = null;
     if (dto.fileData) {
@@ -151,6 +153,7 @@ export class QuestionnaireService {
         answer: null,
       })),
       dto.organizationId,
+      retrieval,
     );
     this.logger.log('Generated questionnaire answers', {
       questionCount: answered.length,
@@ -643,6 +646,7 @@ export class QuestionnaireService {
   private async generateAnswersForQuestions(
     questionsAndAnswers: QuestionnaireAnswer[],
     organizationId: string,
+    retrieval: RetrievalOptions,
   ): Promise<QuestionnaireAnswer[]> {
     const questionsNeedingAnswers = questionsAndAnswers
       .map((qa, index) => ({ ...qa, index }))
@@ -673,6 +677,7 @@ export class QuestionnaireService {
     const batchResults = await generateAnswerWithRAGBatch(
       questionsToAnswer,
       organizationId,
+      retrieval,
     );
 
     // Map batch results

@@ -1,7 +1,13 @@
 'use server';
 
+import { limitAiRequest } from '@/lib/ai-rate-limit';
+import { authorizeAiRequest } from '@/lib/ai-route-access';
 import { groq } from '@ai-sdk/groq';
 import { generateText } from 'ai';
+
+const MAX_ERROR_CHARS = 4_000;
+const GENERIC_ERROR_MESSAGE =
+  'The automation encountered an error. Please check your script and try again.';
 
 const ERROR_SANITIZATION_SYSTEM_PROMPT = `Transform error messages into friendly, helpful guidance. Hide any sensitive data.
 
@@ -80,11 +86,21 @@ const extractRawError = (err: unknown): string => {
  * Uses deterministic settings (temperature: 0) for consistent results.
  */
 export const sanitizeErrorMessage = async (rawError: unknown): Promise<string> => {
-  const errorString = extractRawError(rawError);
+  const access = await authorizeAiRequest({ resource: 'task', action: 'read' });
+  if (!access.ok) {
+    throw new Error('Unauthorized');
+  }
+
+  const errorString = extractRawError(rawError).slice(0, MAX_ERROR_CHARS);
 
   // If we couldn't extract any error, return a generic message
   if (!errorString) {
     return 'The automation encountered an unexpected error. Please check your script and try again.';
+  }
+
+  const { success } = await limitAiRequest({ route: 'sanitize-error', userId: access.userId });
+  if (!success) {
+    return redactSecrets(errorString);
   }
 
   // Always use AI to make errors user-friendly and hide sensitive data
@@ -97,15 +113,19 @@ export const sanitizeErrorMessage = async (rawError: unknown): Promise<string> =
       maxRetries: 2,
     });
 
-    const result = text.trim() || 'The automation encountered an error. Please check your script and try again.';
+    const result = text.trim() || GENERIC_ERROR_MESSAGE;
 
     return result;
   } catch (aiError) {
     // If AI fails, fall back to basic sanitization
     console.error('[sanitizeErrorMessage] AI sanitization failed:', aiError);
+    return redactSecrets(errorString);
+  }
+};
 
-    // Basic regex-based sanitization as fallback
-    let sanitized = errorString
+/** Basic regex-based sanitization, used when the model is not called. */
+function redactSecrets(errorString: string): string {
+  const sanitized = errorString
       // Remove potential API keys and tokens
       .replace(/([a-zA-Z_]*(?:key|token|secret|password|api_key|apikey|authorization)[a-zA-Z_]*[=:\s]+)['"]?[a-zA-Z0-9_\-]{16,}['"]?/gi, '$1[REDACTED]')
       // Remove Bearer tokens
@@ -119,6 +139,5 @@ export const sanitizeErrorMessage = async (rawError: unknown): Promise<string> =
       // Remove URLs with credentials
       .replace(/:\/\/[^:]+:[^@]+@/g, '://[CREDENTIALS_REDACTED]@');
 
-    return sanitized || 'The automation encountered an error. Please check your script and try again.';
-  }
-};
+  return sanitized || GENERIC_ERROR_MESSAGE;
+}

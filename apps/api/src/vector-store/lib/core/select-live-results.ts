@@ -3,6 +3,11 @@ import { organizationFilter, quotedIdList } from './filter';
 import { logger } from '../../logger';
 import { filterLiveSources } from './filter-live-sources';
 import type { SimilarContentResult } from './find-similar';
+import {
+  audienceFilter,
+  isAllowedForAudience,
+  type RetrievalAudience,
+} from './source-audience';
 
 // Minimum similarity threshold - results below this are considered noise
 // Set to 0.2 for maximum recall while filtering obvious noise
@@ -57,10 +62,12 @@ export function queryIndex({
   vector,
   organizationId,
   excludeSourceIds = [],
+  audience = 'internal',
 }: {
   vector: number[];
   organizationId: string;
   excludeSourceIds?: string[];
+  audience?: RetrievalAudience;
 }): Promise<QueryResult[]> {
   if (!vectorIndex) {
     throw new Error('Upstash Vector is not configured');
@@ -73,7 +80,7 @@ export function queryIndex({
     vector,
     topK: MAX_TOP_K,
     includeMetadata: true,
-    filter: `${organizationFilter(organizationId)}${excludeSources}`,
+    filter: `${organizationFilter(organizationId)}${audienceFilter(audience)}${excludeSources}`,
   });
 }
 
@@ -81,12 +88,16 @@ export function queryIndex({
 async function keepLive({
   organizationId,
   resultsPerQuery,
+  audience,
 }: {
   organizationId: string;
   resultsPerQuery: QueryResult[][];
+  audience: RetrievalAudience;
 }): Promise<SimilarContentResult[][]> {
   const mapped = resultsPerQuery.map((results) =>
-    results.map(toSimilarContentResult),
+    results
+      .map(toSimilarContentResult)
+      .filter(({ sourceType }) => isAllowedForAudience({ sourceType, audience })),
   );
   const liveIds = new Set(
     (await filterLiveSources({ organizationId, results: mapped.flat() })).map(
@@ -111,13 +122,16 @@ const aboveThreshold = (results: SimilarContentResult[]) =>
 export async function selectLiveResults({
   organizationId,
   queries,
+  audience = 'internal',
 }: {
   organizationId: string;
   queries: Array<{ vector: number[]; results: QueryResult[] }>;
+  audience?: RetrievalAudience;
 }): Promise<SimilarContentResult[][]> {
   const live = await keepLive({
     organizationId,
     resultsPerQuery: queries.map(({ results }) => results),
+    audience,
   });
 
   const retryIndexes: number[] = [];
@@ -146,6 +160,7 @@ export async function selectLiveResults({
           vector,
           organizationId,
           excludeSourceIds: staleSourceIds,
+          audience,
         });
         retryIndexes.push(index);
         return retried;
@@ -163,6 +178,7 @@ export async function selectLiveResults({
     const retriedLive = await keepLive({
       organizationId,
       resultsPerQuery: retryIndexes.map((index) => retryResults[index] ?? []),
+      audience,
     });
     retryIndexes.forEach((index, i) => {
       live[index] = retriedLive[i];

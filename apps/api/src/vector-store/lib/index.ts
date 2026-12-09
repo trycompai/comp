@@ -10,6 +10,11 @@ export {
   type SimilarContentResult,
 } from './core/find-similar';
 export {
+  EXTERNAL_SOURCE_TYPES,
+  type RetrievalAudience,
+  type RetrievalOptions,
+} from './core/source-audience';
+export {
   upsertEmbedding,
   batchUpsertEmbeddings,
   type EmbeddingMetadata,

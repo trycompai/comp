@@ -47,6 +47,7 @@
     "@aws-sdk/client-s3-control": "^3.943.0",
     "@aws-sdk/client-securityhub": "^3.943.0",
     "@aws-sdk/client-sts": "^3.943.0",
+    "undici": "^7.30.1",
     "zod": "^4.0.0"
   },
   "devDependencies": {
