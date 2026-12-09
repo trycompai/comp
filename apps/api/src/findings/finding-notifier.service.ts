@@ -433,7 +433,7 @@ export class FindingNotifierService {
   ): Promise<Recipient[]> {
     try {
       const members = await db.member.findMany({
-        where: { organizationId, deactivated: false },
+        where: { organizationId, deactivated: false, isActive: true },
         select: {
           role: true,
           user: { select: { id: true, email: true, name: true } },

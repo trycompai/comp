@@ -123,7 +123,25 @@ jobs:
           src/auth/hybrid-auth-request-org.spec.ts
           src/integration-platform/controllers/oauth.controller.spec.ts
           src/email
-          src/questionnaire/questionnaire.controller.spec.ts --runInBand
+          src/questionnaire/questionnaire.controller.spec.ts
+          src/auth/hybrid-auth.banned-and-skip-org.spec.ts
+          src/auth/mcp-oauth-ban-revocation.spec.ts
+          src/frameworks/custom-framework-access.spec.ts
+          src/frameworks/frameworks.controller.spec.ts
+          src/audit/audit-log.hardening.spec.ts
+          src/audit/audit-log.route-body-keys.spec.ts
+          src/audit/audit-log.interceptor.spec.ts
+          src/policies/policies.controller.spec.ts
+          src/utils/email-match.spec.ts
+          src/admin-organizations/purge-organization.service.spec.ts
+          src/integration-platform/interceptors/platform-audit-log.interceptor.spec.ts
+          src/cloud-security/providers/azure/azure-arm-url.spec.ts
+          src/cloud-security/providers/azure-security.service.spec.ts
+          src/findings/finding-notifier.service.spec.ts
+          src/tasks/task-notifier.service.spec.ts
+          src/task-management/task-item-mention-notifier.service.spec.ts
+          src/notifications/check-unsubscribe.spec.ts
+          src/trigger/integration-platform/run-org-integration-checks.spec.ts --runInBand
       - name: Apply every migration to an empty database
         working-directory: packages/db
         run: bunx prisma migrate deploy
@@ -173,6 +191,8 @@ jobs:
           src/actions/organization/accept-invitation.test.ts
           'src/app/(app)/invite/[code]/page.test.tsx'
           'src/app/(app)/[orgId]/page-route-guards.test.tsx'
+          src/trigger/tasks/task/scheduled-notification-recipients.test.ts
+          'src/app/(app)/[orgId]/people/all/components/invite-batches.test.ts'
       - name: Portal policy regressions
         working-directory: apps/portal
         run: >-
@@ -190,7 +210,7 @@ jobs:
         run: bunx vitest run src/main/sign-in-code.spec.ts src/main/auth-callback.spec.ts && bun run typecheck
       - name: Unsubscribe signing regressions
         working-directory: packages/email
-        run: bunx vitest run lib/unsubscribe.test.ts
+        run: bunx vitest run lib/unsubscribe.test.ts lib/check-unsubscribe.test.ts
       - name: Device agent reporting consent regressions
         working-directory: packages/device-agent
         run: bunx vitest run src/main/auth.spec.ts src/main/store.spec.ts

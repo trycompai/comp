@@ -27,6 +27,7 @@ import {
 } from './auth-request-policy';
 import { TRUSTED_LINKING_PROVIDERS } from './account-linking-policy';
 import { mcpOAuthBeforeHook } from './mcp-oauth-hooks';
+import { revokeMcpOAuthAfterBan } from './mcp-oauth-ban-revocation';
 import { buildMcpOAuthPlugins } from './mcp-oauth-plugin';
 import { assertMembershipRouteAllowed } from './membership-route-policy';
 import {
@@ -402,6 +403,8 @@ export const auth = betterAuth({
       if (redactedOrganization) return ctx.json(redactedOrganization);
 
       if (!ctx.path.startsWith('/admin/')) return;
+
+      await revokeMcpOAuthAfterBan(ctx);
 
       const session = ctx.context?.session;
       const userId = session?.user?.id;

@@ -80,6 +80,22 @@ describe('validateLoginEmailChange', () => {
     });
   });
 
+  it('escapes LIKE wildcards so only an exact address conflicts', async () => {
+    await validateLoginEmailChange({
+      userId: 'usr_1',
+      organizationId: 'org_1',
+      requestedEmail: 'a%b_c@company.io',
+    });
+
+    expect(db.user.findFirst).toHaveBeenCalledWith({
+      where: {
+        email: { equals: 'a\\%b\\_c@company.io', mode: 'insensitive' },
+        id: { not: 'usr_1' },
+      },
+      select: { id: true },
+    });
+  });
+
   it('throws ConflictException when the user is active in other organizations', async () => {
     (db.member.count as jest.Mock).mockResolvedValue(1);
 

@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { db, Prisma } from '@db';
+import { emailEqualsInsensitive } from '../../utils/email-match';
 
 type DbClient = Prisma.TransactionClient | typeof db;
 
@@ -32,7 +33,7 @@ export async function cancelRemovedMemberInvitations({
   // from a missing value would match every pending invitation in the org.
   const issuedToOrBy: Prisma.InvitationWhereInput[] = [];
   if (email) {
-    issuedToOrBy.push({ email: { equals: email, mode: 'insensitive' } });
+    issuedToOrBy.push({ email: emailEqualsInsensitive(email) });
   }
   if (userId) {
     issuedToOrBy.push({ inviterId: userId });
@@ -44,9 +45,9 @@ export async function cancelRemovedMemberInvitations({
   }
 
   try {
-    // An insensitive `equals` is an unescaped ILIKE on Postgres (`_` and `%`
-    // are wildcards), so this only collects candidates; the exact comparison
-    // below decides which rows are written.
+    // An insensitive `equals` is an ILIKE on Postgres; the escaped filter only
+    // collects candidates, and the exact comparison below decides which rows
+    // are written.
     const candidates = await client.invitation.findMany({
       where: { organizationId, status: 'pending', OR: issuedToOrBy },
       select: { id: true, email: true, inviterId: true },
@@ -126,7 +127,7 @@ export async function supersedePendingInvitations({
     where: {
       organizationId,
       status: 'pending',
-      email: { equals: email, mode: 'insensitive' },
+      email: emailEqualsInsensitive(email),
       id: { not: keepInvitationId },
       createdAt: { lt: keepCreatedAt },
     },

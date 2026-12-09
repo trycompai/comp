@@ -160,6 +160,10 @@ describe('HybridAuthGuard organization named by the page (X-Organization-Id)', (
     });
     await expect(guard.canActivate(context)).resolves.toBe(true);
     expect(request.organizationId).toBe('org_b');
-    expect(mockMemberFindFirst).not.toHaveBeenCalled();
+    // The session org is verified as an active membership; the header org is never used.
+    expect(mockMemberFindFirst).toHaveBeenCalled();
+    for (const [query] of mockMemberFindFirst.mock.calls) {
+      expect(query.where.organizationId).toBe('org_b');
+    }
   });
 });

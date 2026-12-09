@@ -1,5 +1,6 @@
 import type { SecurityFinding } from '../../cloud-security.service';
 import type { AzureServiceAdapter } from './azure-service-adapter';
+import { armResourceUrl, fetchArm } from './azure-arm-url';
 import { fetchAllPages } from './azure-service-adapter';
 
 interface SqlServer {
@@ -82,11 +83,18 @@ export class SqlDatabaseAdapter implements AzureServiceAdapter {
       }
 
       // Check 3: Auditing
+      const auditingUrl = armResourceUrl({
+        resourceId: server.id,
+        suffix: '/auditingSettings/default?api-version=2021-11-01',
+      });
+      const firewallUrl = armResourceUrl({
+        resourceId: server.id,
+        suffix: '/firewallRules?api-version=2023-05-01-preview',
+      });
+
       try {
-        const resp = await fetch(
-          `${BASE}${server.id}/auditingSettings/default?api-version=2021-11-01`,
-          { headers: { Authorization: `Bearer ${accessToken}` } },
-        );
+        if (!auditingUrl) throw new Error('Skipped a non-ARM resource id');
+        const resp = await fetchArm({ accessToken, url: auditingUrl });
         if (resp.ok) {
           const data = (await resp.json()) as AuditingSetting;
           if (data.properties.state !== 'Enabled') {
@@ -108,9 +116,10 @@ export class SqlDatabaseAdapter implements AzureServiceAdapter {
 
       // Check 4: Firewall rules — check for "allow all Azure services" (0.0.0.0)
       try {
+        if (!firewallUrl) throw new Error('Skipped a non-ARM resource id');
         const rules = await fetchAllPages<SqlFirewallRule>(
           accessToken,
-          `${BASE}${server.id}/firewallRules?api-version=2023-05-01-preview`,
+          firewallUrl,
         );
 
         const allowAll = rules.find(

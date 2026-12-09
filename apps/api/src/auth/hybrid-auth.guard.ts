@@ -13,6 +13,7 @@ import { ApiKeyService } from './api-key.service';
 import { hasAppAccess } from './app-access';
 import { auth } from './auth.server';
 import { readBearerToken, resolveMcpAccessToken } from './mcp-access-token';
+import { isUserBanned } from './mcp-oauth-ban-revocation';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { SKIP_ORG_CHECK_KEY } from './skip-org-check.decorator';
 import { resolveServiceByToken } from './service-token.config';
@@ -221,10 +222,12 @@ export class HybridAuthGuard implements CanActivate {
         );
       }
 
-      // Fetch member data for role and department info
-      // Skip if no active org or if org check is skipped (e.g., during onboarding)
+      // Fetch member data for role and department info. On @SkipOrgCheck()
+      // routes a missing active membership is not an error, but the session's
+      // unverified active org is then not exposed as request.organizationId.
       let userRoles: string[] | null = null;
-      if (organizationId && !skipOrgCheck) {
+      let verifiedOrganizationId = '';
+      if (organizationId) {
         const member = await db.member.findFirst({
           where: {
             userId: user.id,
@@ -239,22 +242,24 @@ export class HybridAuthGuard implements CanActivate {
           },
         });
 
-        if (!member) {
+        if (!member && !skipOrgCheck) {
           throw new UnauthorizedException(
             `User is not a member of the active organization`,
           );
         }
-
-        userRoles = member.role ? member.role.split(',') : null;
-        request.memberId = member.id;
-        request.memberDepartment = member.department;
+        if (member) {
+          verifiedOrganizationId = organizationId;
+          userRoles = member.role ? member.role.split(',') : null;
+          request.memberId = member.id;
+          request.memberDepartment = member.department;
+        }
       }
 
       // Set request context for session auth
       request.userId = user.id;
       request.userEmail = user.email;
       request.userRoles = userRoles;
-      request.organizationId = organizationId || '';
+      request.organizationId = verifiedOrganizationId;
       request.authType = 'session';
       request.isApiKey = false;
       request.isServiceToken = false;
@@ -325,9 +330,15 @@ export class HybridAuthGuard implements CanActivate {
     const userId = token.userId;
     const user = await db.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, role: true },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        banned: true,
+        banExpires: true,
+      },
     });
-    if (!user) {
+    if (!user || isUserBanned(user)) {
       return false;
     }
 

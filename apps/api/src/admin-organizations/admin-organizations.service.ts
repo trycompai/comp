@@ -9,6 +9,7 @@ import { triggerEmail } from '../email/trigger-email';
 import { InviteEmail } from '../email/templates/invite-member';
 import { UpdateAdminOrganizationDto } from './dto/update-admin-organization.dto';
 import { MAX_AUDIT_LOG_OFFSET } from '../audit/audit-log.pagination';
+import { emailEqualsInsensitive } from '../utils/email-match';
 
 @Injectable()
 export class AdminOrganizationsService {
@@ -316,7 +317,7 @@ export class AdminOrganizationsService {
     }
 
     const existingUser = await db.user.findFirst({
-      where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+      where: { email: emailEqualsInsensitive(normalizedEmail) },
     });
 
     if (existingUser) {

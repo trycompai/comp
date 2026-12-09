@@ -9,6 +9,10 @@ jest.mock('@db', () => ({
   },
   Frequency: {},
   Departments: {},
+  BackgroundCheckStatus: {
+    completed: 'completed',
+    completed_with_flags: 'completed_with_flags',
+  },
 }));
 
 jest.mock('../auth/auth.server', () => ({
@@ -22,6 +26,12 @@ jest.mock('@trycompai/auth', () => ({
   ownerAc: {},
 }));
 
+const mockCanReadCustomFrameworks = jest.fn();
+jest.mock('./custom-framework-access', () => ({
+  canReadCustomFrameworks: (...args: unknown[]) =>
+    mockCanReadCustomFrameworks(...args),
+}));
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
@@ -31,6 +41,7 @@ import { FrameworkSyncService } from './framework-versioning/framework-sync.serv
 import { FrameworkRollbackService } from './framework-versioning/framework-rollback.service';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
+import type { AuthContext as AuthContextType } from '../auth/types';
 
 describe('FrameworksController', () => {
   let controller: FrameworksController;
@@ -100,7 +111,10 @@ describe('FrameworksController', () => {
       const result = await controller.findAll('org_1');
 
       expect(result).toEqual({ data: mockData, count: 2 });
-      expect(service.findAll).toHaveBeenCalledWith('org_1', { includeControls: false, includeScores: false });
+      expect(service.findAll).toHaveBeenCalledWith('org_1', {
+        includeControls: false,
+        includeScores: false,
+      });
     });
 
     it('should return empty list when no frameworks', async () => {
@@ -117,24 +131,50 @@ describe('FrameworksController', () => {
     // when the authenticated user has no active organization yet (fresh signups
     // hitting the first onboarding step). Previously used @OrganizationId(),
     // which threw when organizationId was empty → HTTP 500.
+    const authContext = (
+      overrides: Partial<AuthContextType> = {},
+    ): AuthContextType => ({
+      organizationId: 'org_1',
+      authType: 'session',
+      isApiKey: false,
+      isPlatformAdmin: false,
+      userId: 'usr_1',
+      userRoles: ['admin'],
+      memberId: 'mem_1',
+      ...overrides,
+    });
+
     it('should return frameworks when user has no active organization', async () => {
       const mockFrameworks = [
         { id: 'frk_1', name: 'soc2', visible: true, isCustom: false },
       ];
       mockService.findAvailable.mockResolvedValue(mockFrameworks);
+      mockCanReadCustomFrameworks.mockResolvedValue(false);
 
-      const result = await controller.findAvailable(undefined);
+      const result = await controller.findAvailable(
+        authContext({ organizationId: '', memberId: undefined }),
+      );
 
       expect(result).toEqual({ data: mockFrameworks, count: 1 });
       expect(service.findAvailable).toHaveBeenCalledWith(undefined);
     });
 
-    it('should pass organizationId to service when user has an active org', async () => {
+    it('should pass organizationId to service when the caller may read frameworks', async () => {
       mockService.findAvailable.mockResolvedValue([]);
+      mockCanReadCustomFrameworks.mockResolvedValue(true);
 
-      await controller.findAvailable('org_1');
+      await controller.findAvailable(authContext());
 
       expect(service.findAvailable).toHaveBeenCalledWith('org_1');
+    });
+
+    it('should return only the platform catalogue when the caller lacks framework:read', async () => {
+      mockService.findAvailable.mockResolvedValue([]);
+      mockCanReadCustomFrameworks.mockResolvedValue(false);
+
+      await controller.findAvailable(authContext({ userRoles: ['employee'] }));
+
+      expect(service.findAvailable).toHaveBeenCalledWith(undefined);
     });
   });
 
@@ -176,7 +216,12 @@ describe('FrameworksController', () => {
     it('should return update status with { data }', async () => {
       const mockStatus = {
         currentVersion: { id: 'fvr_1', version: '1.0.0' },
-        latestVersion: { id: 'fvr_2', version: '2.0.0', publishedAt: new Date(), releaseNotes: null },
+        latestVersion: {
+          id: 'fvr_2',
+          version: '2.0.0',
+          publishedAt: new Date(),
+          releaseNotes: null,
+        },
         updateAvailable: true,
       };
       mockService.getUpdateStatus.mockResolvedValue(mockStatus);
@@ -195,9 +240,9 @@ describe('FrameworksController', () => {
         new NotFoundException('Framework instance not found'),
       );
 
-      await expect(controller.getUpdateStatus('org_1', 'missing')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        controller.getUpdateStatus('org_1', 'missing'),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 
@@ -207,9 +252,25 @@ describe('FrameworksController', () => {
         fromVersion: { id: 'fvr_1', version: '1.0.0' },
         toVersion: { id: 'fvr_2', version: '2.0.0' },
         releaseNotes: 'New features',
-        controls: { added: [], archived: [], updatedApplied: [], updatedPreserved: [] },
-        tasks: { added: [], archived: [], updatedApplied: [], updatedPreserved: [] },
-        policies: { added: [], archived: [], updatedApplied: [], updatedPreserved: [], draftAddedForPublished: [] },
+        controls: {
+          added: [],
+          archived: [],
+          updatedApplied: [],
+          updatedPreserved: [],
+        },
+        tasks: {
+          added: [],
+          archived: [],
+          updatedApplied: [],
+          updatedPreserved: [],
+        },
+        policies: {
+          added: [],
+          archived: [],
+          updatedApplied: [],
+          updatedPreserved: [],
+          draftAddedForPublished: [],
+        },
         requirements: { added: [], removed: [], updated: [] },
       };
       mockService.getUpdatePreview.mockResolvedValue(mockPreview);
@@ -228,17 +289,25 @@ describe('FrameworksController', () => {
         new NotFoundException('No update available'),
       );
 
-      await expect(controller.getUpdatePreview('org_1', 'fi_1')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        controller.getUpdatePreview('org_1', 'fi_1'),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 
   describe('syncFramework', () => {
-    const mockAuthContext = { userId: 'usr_1', organizationId: 'org_1' };
+    const mockAuthContext = {
+      userId: 'usr_1',
+      memberId: 'mem_1',
+      organizationId: 'org_1',
+    };
 
     it('should delegate to syncService and return { data: result }', async () => {
-      const mockResult = { kind: 'synced', frameworkInstanceId: 'fi_1', syncOperationId: 'fso_1' };
+      const mockResult = {
+        kind: 'synced',
+        frameworkInstanceId: 'fi_1',
+        syncOperationId: 'fso_1',
+      };
       mockSyncService.sync.mockResolvedValue(mockResult);
 
       const result = await controller.syncFramework(
@@ -253,7 +322,7 @@ describe('FrameworksController', () => {
         organizationId: 'org_1',
         frameworkInstanceId: 'fi_1',
         targetVersionId: 'fvr_2',
-        userId: 'usr_1',
+        memberId: 'mem_1',
       });
     });
 
@@ -273,7 +342,11 @@ describe('FrameworksController', () => {
   });
 
   describe('rollbackFramework', () => {
-    const mockAuthContext = { userId: 'usr_1', organizationId: 'org_1' };
+    const mockAuthContext = {
+      userId: 'usr_1',
+      memberId: 'mem_1',
+      organizationId: 'org_1',
+    };
 
     it('should delegate to rollbackService and return { data: result }', async () => {
       const mockResult = { rollbackOperationId: 'fso_rb_1' };
@@ -291,7 +364,7 @@ describe('FrameworksController', () => {
         organizationId: 'org_1',
         frameworkInstanceId: 'fi_1',
         syncOperationId: 'fso_1',
-        userId: 'usr_1',
+        memberId: 'mem_1',
       });
     });
 
@@ -301,7 +374,12 @@ describe('FrameworksController', () => {
       );
 
       await expect(
-        controller.rollbackFramework('org_1', 'fi_1', { syncOperationId: 'fso_missing' }, mockAuthContext as never),
+        controller.rollbackFramework(
+          'org_1',
+          'fi_1',
+          { syncOperationId: 'fso_missing' },
+          mockAuthContext as never,
+        ),
       ).rejects.toThrow(NotFoundException);
     });
   });

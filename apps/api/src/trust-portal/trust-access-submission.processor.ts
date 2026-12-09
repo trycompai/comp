@@ -1,5 +1,6 @@
 import { db } from '@db';
 import { randomBytes } from 'crypto';
+import { emailEqualsInsensitive } from '../utils/email-match';
 import { parseRoles } from '../people/utils/role-authorization';
 import type { TrustEmailService } from './email.service';
 import type { TrustAccessSubmission } from './trust-access-submission';
@@ -28,7 +29,7 @@ export async function processTrustAccessSubmissionPayload(params: {
 
   const grant = await db.trustAccessGrant.findFirst({
     where: {
-      subjectEmail: { equals: payload.email, mode: 'insensitive' },
+      subjectEmail: emailEqualsInsensitive(payload.email),
       status: 'active',
       expiresAt: { gt: new Date() },
       accessRequest: { organizationId: trust.organizationId },
@@ -70,7 +71,7 @@ export async function processTrustAccessSubmissionPayload(params: {
   const pending = await db.trustAccessRequest.findFirst({
     where: {
       organizationId: trust.organizationId,
-      email: { equals: payload.email, mode: 'insensitive' },
+      email: emailEqualsInsensitive(payload.email),
       status: 'under_review',
     },
   });

@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
@@ -692,6 +693,7 @@ describe('PoliciesController', () => {
     it('should connect controls to policy and return success', async () => {
       const { db } = require('@db');
       db.policy.update.mockResolvedValue({});
+      db.control.findMany.mockResolvedValue([{ id: 'ctrl_1' }, { id: 'ctrl_2' }]);
 
       const result = await controller.addPolicyControls(
         'pol_1',
@@ -700,6 +702,10 @@ describe('PoliciesController', () => {
         mockAuthContext,
       );
 
+      expect(db.control.findMany).toHaveBeenCalledWith({
+        where: { id: { in: ['ctrl_1', 'ctrl_2'] }, organizationId: orgId },
+        select: { id: true },
+      });
       expect(db.policy.update).toHaveBeenCalledWith({
         where: { id: 'pol_1', organizationId: orgId },
         data: {
@@ -709,6 +715,37 @@ describe('PoliciesController', () => {
         },
       });
       expect(result.success).toBe(true);
+    });
+
+    it('rejects a control id of another organization without connecting', async () => {
+      const { db } = require('@db');
+      db.policy.update.mockReset();
+      db.control.findMany.mockResolvedValue([{ id: 'ctrl_1' }]);
+
+      await expect(
+        controller.addPolicyControls(
+          'pol_1',
+          { controlIds: ['ctrl_1', 'ctrl_foreign'] },
+          orgId,
+          mockAuthContext,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(db.policy.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a body without a control id list', async () => {
+      const { db } = require('@db');
+      db.policy.update.mockReset();
+
+      await expect(
+        controller.addPolicyControls(
+          'pol_1',
+          { controlIds: 'ctrl_1' as unknown as string[] },
+          orgId,
+          mockAuthContext,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(db.policy.update).not.toHaveBeenCalled();
     });
   });
 

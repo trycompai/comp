@@ -1,6 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { SecurityFinding } from '../cloud-security.service';
 import {
+  assertAzureSubscriptionId,
+  describeAzureError,
+  fetchArm,
+  isAzureSubscriptionId,
+} from './azure/azure-arm-url';
+import {
   type AzureServiceAdapter,
   fetchAllPages,
   AZURE_CATEGORY_TO_SERVICE,
@@ -80,6 +86,7 @@ export class AzureSecurityService {
     const subscriptionId =
       (variables.subscription_id as string) ||
       (credentials.subscriptionId as string);
+    if (subscriptionId) assertAzureSubscriptionId(subscriptionId);
 
     // Legacy flow fallback: client credentials
     let token = accessToken;
@@ -323,19 +330,14 @@ export class AzureSecurityService {
   async detectSubscriptions(
     accessToken: string,
   ): Promise<Array<{ id: string; displayName: string; state: string }>> {
-    const response = await fetch(
-      'https://management.azure.com/subscriptions?api-version=2022-12-01',
-      {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-      },
-    );
+    const response = await fetchArm({
+      accessToken,
+      url: 'https://management.azure.com/subscriptions?api-version=2022-12-01',
+    });
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to list Azure subscriptions: ${error}`);
+      const error = await describeAzureError(response);
+      throw new Error(`Failed to list Azure subscriptions (${error})`);
     }
 
     const data = (await response.json()) as {
@@ -347,7 +349,9 @@ export class AzureSecurityService {
     };
 
     return (data.value ?? [])
-      .filter((s) => s.state === 'Enabled')
+      .filter(
+        (s) => s.state === 'Enabled' && isAzureSubscriptionId(s.subscriptionId),
+      )
       .map((s) => ({
         id: s.subscriptionId,
         displayName: s.displayName,
@@ -361,7 +365,7 @@ export class AzureSecurityService {
     clientId: string,
     clientSecret: string,
   ): Promise<string> {
-    const tokenUrl = `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`;
+    const tokenUrl = `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`;
     const body = new URLSearchParams({
       client_id: clientId,
       client_secret: clientSecret,
@@ -373,11 +377,12 @@ export class AzureSecurityService {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
+      signal: AbortSignal.timeout(30_000),
     });
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Azure authentication failed: ${error}`);
+      const error = await describeAzureError(response);
+      throw new Error(`Azure authentication failed (${error})`);
     }
 
     const data = (await response.json()) as { access_token: string };

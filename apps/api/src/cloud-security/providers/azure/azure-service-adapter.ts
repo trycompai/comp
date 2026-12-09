@@ -1,4 +1,10 @@
 import type { SecurityFinding } from '../../cloud-security.service';
+import {
+  ARM_MAX_PAGES,
+  describeAzureError,
+  fetchArm,
+  isArmUrl,
+} from './azure-arm-url';
 
 export interface AzureServiceAdapter {
   /** Must match the manifest service ID (e.g. 'defender', 'entra-id') */
@@ -15,24 +21,33 @@ export async function fetchAllPages<T>(
   initialUrl: string,
 ): Promise<T[]> {
   const results: T[] = [];
+  const seen = new Set<string>();
   let url: string | undefined = initialUrl;
 
   while (url) {
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-    });
+    if (seen.size >= ARM_MAX_PAGES) {
+      throw new Error(
+        `Azure API returned more than ${ARM_MAX_PAGES} pages; scan incomplete`,
+      );
+    }
+    seen.add(url);
+    const response = await fetchArm({ accessToken, url });
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Azure API error (${response.status}): ${error}`);
+      const error = await describeAzureError(response);
+      throw new Error(`Azure API error (${error})`);
     }
 
-    const data = (await response.json()) as { value: T[]; nextLink?: string };
-    results.push(...data.value);
-    url = data.nextLink;
+    const data = (await response.json()) as { value: T[]; nextLink?: unknown };
+    results.push(...(data.value ?? []));
+    const next = data.nextLink;
+    if (typeof next !== 'string' || next === '' || seen.has(next)) break;
+    if (!isArmUrl(next)) {
+      throw new Error(
+        'Azure API returned a nextLink outside Azure Resource Manager; scan incomplete',
+      );
+    }
+    url = next;
   }
 
   return results;

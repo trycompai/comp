@@ -41,6 +41,7 @@ import {
 } from './dto/task-responses.dto';
 import { TasksService } from './tasks.service';
 import { DEPARTMENT_MAX_LENGTH } from '../policies/dto/create-policy.dto';
+import { AuditBodyKeys } from '../audit/skip-audit-log.decorator';
 
 /**
  * Normalises a free-form department value from a request body: trims whitespace,
@@ -244,6 +245,16 @@ export class TasksController {
     status: 400,
     description: 'Invalid request body',
   })
+  @AuditBodyKeys(
+    'title',
+    'description',
+    'assigneeId',
+    'frequency',
+    'department',
+    'controlIds',
+    'taskTemplateId',
+    'vendorId',
+  )
   async createTask(
     @OrganizationId() organizationId: string,
     @Body()
@@ -409,6 +420,7 @@ export class TasksController {
     status: 400,
     description: 'Invalid request body',
   })
+  @AuditBodyKeys('taskIds', 'assigneeId')
   async updateTasksAssignee(
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
@@ -506,6 +518,7 @@ export class TasksController {
   })
   @ApiResponse({ status: 200, description: 'Tasks submitted for review' })
   @ApiResponse({ status: 400, description: 'Invalid request' })
+  @AuditBodyKeys('taskIds', 'approverId')
   async bulkSubmitForReview(
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
@@ -879,6 +892,18 @@ export class TasksController {
     status: 404,
     description: 'Task not found',
   })
+  @AuditBodyKeys(
+    'title',
+    'description',
+    'status',
+    'assigneeId',
+    'approverId',
+    'frequency',
+    'integrationScheduleFrequency',
+    'department',
+    'reviewDate',
+    'notRelevantJustification',
+  )
   async updateTask(
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
@@ -1028,6 +1053,7 @@ export class TasksController {
   })
   @ApiResponse({ status: 200, description: 'Task submitted for review' })
   @ApiResponse({ status: 400, description: 'Invalid request' })
+  @AuditBodyKeys('approverId')
   async submitForReview(
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,

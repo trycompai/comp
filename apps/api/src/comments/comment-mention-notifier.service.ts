@@ -271,6 +271,7 @@ export class CommentMentionNotifierService {
         where: {
           organizationId,
           deactivated: false,
+          isActive: true,
           user: { id: { in: mentionedUserIds } },
           ...participantWhere,
         },

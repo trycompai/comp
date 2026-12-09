@@ -1,4 +1,5 @@
 import type { SecurityFinding } from '../../cloud-security.service';
+import { describeAzureError, fetchArm } from './azure-arm-url';
 import type { AzureServiceAdapter } from './azure-service-adapter';
 
 interface PolicyStateSummary {
@@ -47,19 +48,14 @@ export class PolicyAdapter implements AzureServiceAdapter {
     const baseUrl = 'https://management.azure.com';
 
     try {
-      const response = await fetch(
-        `${baseUrl}/subscriptions/${subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/latest/summarize?api-version=2019-10-01`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        },
-      );
+      const response = await fetchArm({
+        accessToken,
+        url: `${baseUrl}/subscriptions/${subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/latest/summarize?api-version=2019-10-01`,
+        method: 'POST',
+      });
 
       if (!response.ok) {
-        const error = await response.text();
+        const error = await describeAzureError(response);
         if (error.includes('403') || error.includes('AuthorizationFailed')) {
           findings.push({
             id: `azure-policy-permission-${subscriptionId}`,

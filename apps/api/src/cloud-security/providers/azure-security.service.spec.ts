@@ -25,7 +25,7 @@ describe('AzureSecurityService.scanSecurityFindings — all-units-failed guard',
   const originalFetch = global.fetch;
 
   const creds = { access_token: 'tok' };
-  const vars = { subscription_id: 'sub-1' };
+  const vars = { subscription_id: '11111111-2222-3333-4444-555555555555' };
 
   beforeEach(() => {
     fetchMock = jest.fn();
@@ -69,4 +69,16 @@ describe('AzureSecurityService.scanSecurityFindings — all-units-failed guard',
       /AZURE_SUB_MISSING/,
     );
   });
+
+  it.each(['sub-1', '../../providers/x', 'x?y=1', '@evil.com'])(
+    'rejects non-GUID subscription id %s before any request',
+    async (subscriptionId) => {
+      await expect(
+        service.scanSecurityFindings(creds, {
+          subscription_id: subscriptionId,
+        }),
+      ).rejects.toThrow(/AZURE_SUB_INVALID/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 });

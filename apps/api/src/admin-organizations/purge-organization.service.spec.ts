@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   InternalServerErrorException,
-  UnprocessableEntityException,
 } from '@nestjs/common';
 
 jest.mock('@db', () => ({
@@ -15,6 +14,7 @@ jest.mock('@db', () => ({
     policy: { count: jest.fn() },
     task: { count: jest.fn() },
     auditLog: { count: jest.fn(), create: jest.fn() },
+    platformAuditLog: { create: jest.fn() },
     device: { count: jest.fn() },
     integrationConnection: { count: jest.fn() },
     vendor: { count: jest.fn() },
@@ -81,7 +81,7 @@ describe('PurgeOrganizationService', () => {
       .fn()
       .mockResolvedValue({ organizationId: 'org_admin_home' });
     mockDb.organization.delete = jest.fn().mockResolvedValue({ id: 'org_1' });
-    mockDb.auditLog.create = jest.fn().mockResolvedValue({});
+    mockDb.platformAuditLog.create = jest.fn().mockResolvedValue({});
 
     service = new PurgeOrganizationService(snapshotService, externalService);
   });
@@ -184,23 +184,25 @@ describe('PurgeOrganizationService', () => {
       }),
     ).rejects.toBeInstanceOf(InternalServerErrorException);
 
-    const calls = mockDb.auditLog.create.mock.calls;
+    const calls = mockDb.platformAuditLog.create.mock.calls;
     const statuses = calls.map(([arg]) => arg.data.data.status);
     expect(statuses).toContain('initiated');
     expect(statuses).toContain('failed');
   });
 
-  it('writes persistent audit log to admin member org', async () => {
+  it('writes the purge trail to the platform audit log, never to a customer org', async () => {
     await service.purgeOrganization({
       organizationId: 'org_1',
       confirm: 'acme',
       adminUserId: 'u1',
     });
 
-    const calls = mockDb.auditLog.create.mock.calls;
+    expect(mockDb.auditLog.create).not.toHaveBeenCalled();
+    const calls = mockDb.platformAuditLog.create.mock.calls;
     expect(calls.length).toBeGreaterThanOrEqual(2);
     for (const [arg] of calls) {
-      expect(arg.data.organizationId).toBe('org_admin_home');
+      expect(arg.data).not.toHaveProperty('organizationId');
+      expect(arg.data.userId).toBe('u1');
       expect(arg.data.entityId).toBe('org_1');
     }
   });
@@ -221,7 +223,7 @@ describe('PurgeOrganizationService', () => {
   });
 
   it('succeeds even if completion audit log write fails', async () => {
-    mockDb.auditLog.create
+    mockDb.platformAuditLog.create
       .mockResolvedValueOnce({}) // initiated
       .mockRejectedValueOnce(new Error('db unavailable')); // completed
 
@@ -236,7 +238,7 @@ describe('PurgeOrganizationService', () => {
   });
 
   it('fails closed if the initiated audit log write fails, before deletion', async () => {
-    mockDb.auditLog.create.mockRejectedValueOnce(new Error('db unavailable'));
+    mockDb.platformAuditLog.create.mockRejectedValueOnce(new Error('db unavailable'));
 
     await expect(
       service.purgeOrganization({
@@ -265,18 +267,20 @@ describe('PurgeOrganizationService', () => {
     );
   });
 
-  it('fails closed when admin has no other membership for audit trail', async () => {
+  it('purges and records the trail when the admin has no other membership', async () => {
     mockDb.member.findFirst.mockResolvedValue(null);
 
-    await expect(
-      service.purgeOrganization({
-        organizationId: 'org_1',
-        confirm: 'acme',
-        adminUserId: 'u1',
-      }),
-    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    const result = await service.purgeOrganization({
+      organizationId: 'org_1',
+      confirm: 'acme',
+      adminUserId: 'u1',
+    });
 
-    expect(externalService.cleanupStripe).not.toHaveBeenCalled();
-    expect(mockDb.organization.delete).not.toHaveBeenCalled();
+    expect(result.success).toBe(true);
+    expect(mockDb.organization.delete).toHaveBeenCalled();
+    const statuses = mockDb.platformAuditLog.create.mock.calls.map(
+      ([arg]) => arg.data.data.status,
+    );
+    expect(statuses).toEqual(['initiated', 'completed']);
   });
 });
