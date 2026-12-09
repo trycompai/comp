@@ -289,6 +289,7 @@ describe('background checks', () => {
     expect(paymentService.refund).toHaveBeenCalledWith({
       organizationId: 'org_1',
       memberId: 'mem_1',
+      requestId: 'bcr_1',
       paymentIntentId: 'pi_1',
     });
     expect(mockedDb.backgroundCheckRequest.update).toHaveBeenCalledWith(

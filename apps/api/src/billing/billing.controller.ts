@@ -20,6 +20,7 @@ import { RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthContext as AuthContextType } from '../auth/types';
 import { BillingService } from './billing.service';
 import { BillingWebhookService } from './billing-webhook.service';
+import { filterBillingStatusForCaller } from './billing-status-access';
 import {
   BillingPortalDto,
   BillingPreferencesDto,
@@ -40,9 +41,19 @@ export class BillingController {
 
   @Get('status')
   @RequirePermission('organization', 'read')
-  @ApiOperation({ summary: 'Get organization billing status' })
-  async getStatus(@OrganizationId() organizationId: string) {
-    return this.billingService.getStatus(organizationId);
+  @ApiOperation({
+    summary: 'Get organization billing status',
+    description:
+      'Returns plan allowances and credit balances. Billing profile and invoices need organization:update; usage rows need member:read or pentest:read.',
+  })
+  async getStatus(
+    @OrganizationId() organizationId: string,
+    @AuthContext() authContext: AuthContextType,
+  ) {
+    return filterBillingStatusForCaller({
+      status: await this.billingService.getStatus(organizationId),
+      authContext,
+    });
   }
 
   @Put('preferences')

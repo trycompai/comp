@@ -10,7 +10,8 @@ export interface BillingStatus {
     backgroundChecks: number;
     penetrationTests: number;
   };
-  preferences: BillingPreferences;
+  // Null when the caller lacks organization:update.
+  preferences: BillingPreferences | null;
   trialEligibility: {
     pentest: boolean;
     background_check: boolean;

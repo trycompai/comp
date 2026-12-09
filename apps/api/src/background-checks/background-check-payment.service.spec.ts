@@ -37,7 +37,11 @@ describe('BackgroundCheckPaymentService', () => {
     );
 
     await expect(
-      service.charge({ organizationId: 'org_1', memberId: 'mem_1' }),
+      service.charge({
+        organizationId: 'org_1',
+        memberId: 'mem_1',
+        requestId: 'bcr_1',
+      }),
     ).resolves.toEqual({
       paymentIntentId: null,
       invoiceId: null,
@@ -49,7 +53,7 @@ describe('BackgroundCheckPaymentService', () => {
     expect(tryConsumeIncludedUsageForProduct).toHaveBeenCalledWith({
       organizationId: 'org_1',
       productKey: 'background_check',
-      sourceResourceId: 'mem_1',
+      sourceResourceId: 'bcr_1',
     });
   });
 
@@ -61,7 +65,11 @@ describe('BackgroundCheckPaymentService', () => {
     );
 
     try {
-      await service.charge({ organizationId: 'org_1', memberId: 'mem_1' });
+      await service.charge({
+        organizationId: 'org_1',
+        memberId: 'mem_1',
+        requestId: 'bcr_1',
+      });
       throw new Error('Expected charge to require payment');
     } catch (error) {
       expect(error).toBeInstanceOf(HttpException);
@@ -87,7 +95,11 @@ describe('BackgroundCheckPaymentService', () => {
     );
 
     try {
-      await service.charge({ organizationId: 'org_1', memberId: 'mem_1' });
+      await service.charge({
+        organizationId: 'org_1',
+        memberId: 'mem_1',
+        requestId: 'bcr_1',
+      });
       throw new Error('Expected charge to require payment');
     } catch (error) {
       expect(error).toBeInstanceOf(HttpException);
@@ -116,6 +128,7 @@ describe('BackgroundCheckPaymentService', () => {
       service.refund({
         organizationId: 'org_1',
         memberId: 'mem_1',
+        requestId: 'bcr_1',
         paymentIntentId: null,
       }),
     ).resolves.toBeNull();
@@ -123,7 +136,7 @@ describe('BackgroundCheckPaymentService', () => {
     expect(refundIncludedUsageForProduct).toHaveBeenCalledWith({
       organizationId: 'org_1',
       productKey: 'background_check',
-      sourceResourceId: 'mem_1',
+      sourceResourceId: 'bcr_1',
       reason: 'background_check_failed',
     });
   });
@@ -147,6 +160,7 @@ describe('BackgroundCheckPaymentService', () => {
       service.refund({
         organizationId: 'org_1',
         memberId: 'mem_1',
+        requestId: 'bcr_1',
         paymentIntentId: null,
       }),
     ).resolves.toBeNull();

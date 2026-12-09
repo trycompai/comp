@@ -83,12 +83,14 @@ export async function changeSubscriptionPlan(params: {
       skuKey: params.skuKey,
       source: 'comp-billing-subscription',
     },
+    // Downgrades take effect at once but issue no proration credit, so the
+    // period's net payment never drops below the largest allowance used.
     ...(isUpgrade
       ? {
           proration_behavior: 'always_invoice' as const,
           payment_behavior: 'error_if_incomplete' as const,
         }
-      : {}),
+      : { proration_behavior: 'none' as const }),
     ...(shouldEndTrial ? { trial_end: 'now' as const } : {}),
   };
   let updatedSubscription: Awaited<

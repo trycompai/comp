@@ -91,11 +91,21 @@ export class BackgroundChecksService {
       throw error;
     }
 
-    // Step 2: Charge — record exists so a failure here is recoverable
-    const payment = await this.paymentService.charge({
-      organizationId,
-      memberId,
-    });
+    // Step 2: Charge per request row, so a delete + re-request is charged again.
+    // Drop the claimed row on a refused charge so the slot is not left unpaid.
+    let payment: Awaited<ReturnType<BackgroundCheckPaymentService['charge']>>;
+    try {
+      payment = await this.paymentService.charge({
+        organizationId,
+        memberId,
+        requestId: created.id,
+      });
+    } catch (error) {
+      await db.backgroundCheckRequest.deleteMany({
+        where: { id: created.id, organizationId },
+      });
+      throw error;
+    }
 
     // Step 3: Persist payment info. Refund if this write fails.
     try {
@@ -113,6 +123,7 @@ export class BackgroundChecksService {
       await this.paymentService.refund({
         organizationId,
         memberId,
+        requestId: created.id,
         paymentIntentId: payment.paymentIntentId,
       });
       throw error;
@@ -136,6 +147,7 @@ export class BackgroundChecksService {
       const refundId = await this.paymentService.refund({
         organizationId,
         memberId,
+        requestId: created.id,
         paymentIntentId: payment.paymentIntentId,
       });
 

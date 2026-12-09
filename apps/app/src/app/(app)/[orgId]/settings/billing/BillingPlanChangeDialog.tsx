@@ -90,7 +90,7 @@ function getChargeDescription(params: { isUpgrade: boolean; isTrialing: boolean 
   if (params.isUpgrade) {
     return 'Stripe will charge the prorated difference for the rest of the current billing period. If the payment fails, the plan will not change.';
   }
-  return 'Any billing adjustment is handled by Stripe according to the current subscription period.';
+  return 'The lower allowance applies now. No credit is issued for the rest of the current billing period; the new price applies from the next period.';
 }
 
 function PlanChangeRow({ label, sku }: { label: string; sku: BillingSku | null }) {
