@@ -12,15 +12,22 @@ const SIX_MONTHS_MS = 6 * 30 * 24 * 60 * 60 * 1000;
 
 export { computeFrameworkComplianceScore } from './frameworks-compliance-score.helper';
 
-const policySummary = (p: { id: string; name: string; status: string }) => ({
+const policySummary = (p: {
+  id: string;
+  name: string;
+  status: string;
+  signedBy: string[];
+}) => ({
   id: p.id,
   name: p.name,
   status: p.status,
+  signedByCount: p.signedBy.length,
 });
 
 /**
  * Overview scores under framework:read. Related policy and task rows are
- * summaries (id, name or title, status); findings come only with finding:read.
+ * summaries (id, name or title, status, and for policies the acknowledgment
+ * count, never the member ids); findings come only with finding:read.
  */
 export async function getOverviewScores(
   organizationId: string,

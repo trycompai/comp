@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 
 jest.mock('@/app/s3', () => ({
   s3Client: { send: jest.fn().mockResolvedValue({}) },
@@ -84,10 +84,10 @@ describe('AttachmentsService entity scope', () => {
     },
   );
 
-  it.each(foreignIds)('task download refuses %s', async (id) => {
+  it.each(foreignIds)('task download returns not-found for %s', async (id) => {
     await expect(
       service.getAttachmentDownloadUrl(ORG, id, taskScope),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('task delete removes the task’s own attachment', async () => {

@@ -38,6 +38,7 @@ import {
 } from '../utils/assignment-filter';
 import {
   AttachmentResponseDto,
+  TaskAttachmentListItemDto,
   TaskResponseDto,
 } from './dto/task-responses.dto';
 import { TasksService } from './tasks.service';
@@ -1160,26 +1161,10 @@ export class TasksController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Attachments retrieved successfully',
-    content: {
-      'application/json': {
-        schema: {
-          type: 'array',
-          items: { $ref: '#/components/schemas/AttachmentResponseDto' },
-        },
-        example: [
-          {
-            id: 'att_abc123def456',
-            name: 'evidence.pdf',
-            type: 'application/pdf',
-            size: 123456,
-            downloadUrl:
-              'https://bucket.s3.amazonaws.com/path/to/file.pdf?signature=...',
-            createdAt: '2024-01-15T10:30:00Z',
-          },
-        ],
-      },
-    },
+    description:
+      'Attachments retrieved successfully. downloadUrl and size are present only for callers with evidence:read.',
+    type: TaskAttachmentListItemDto,
+    isArray: true,
   })
   @ApiResponse({
     status: 401,
@@ -1213,7 +1198,7 @@ export class TasksController {
   async getTaskAttachments(
     @AuthContext() authContext: AuthContextType,
     @Param('taskId') taskId: string,
-  ): Promise<Omit<AttachmentResponseDto, 'downloadUrl'>[]> {
+  ): Promise<TaskAttachmentListItemDto[]> {
     const { organizationId } = authContext;
     // Verify task access
     await this.tasksService.verifyTaskAccess(organizationId, taskId);

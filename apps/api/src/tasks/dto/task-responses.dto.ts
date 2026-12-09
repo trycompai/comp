@@ -39,6 +39,44 @@ export class AttachmentResponseDto {
   createdAt: Date;
 }
 
+export class TaskAttachmentListItemDto {
+  @ApiProperty({
+    description: 'Unique identifier for the attachment',
+    example: 'att_abc123def456',
+  })
+  id: string;
+
+  @ApiProperty({ description: 'Original filename', example: 'evidence.pdf' })
+  name: string;
+
+  @ApiProperty({
+    description: 'File type/MIME type',
+    example: 'application/pdf',
+  })
+  type: string;
+
+  @ApiProperty({
+    description: 'File size in bytes. Only for callers with evidence:read.',
+    example: 1024000,
+    required: false,
+  })
+  size?: number;
+
+  @ApiProperty({
+    description:
+      'Temporary signed download URL. Only for callers with evidence:read; others get metadata only.',
+    example: 'https://bucket.s3.amazonaws.com/path/to/file.pdf?signature=...',
+    required: false,
+  })
+  downloadUrl?: string;
+
+  @ApiProperty({
+    description: 'Upload timestamp',
+    example: '2024-01-15T10:30:00Z',
+  })
+  createdAt: Date;
+}
+
 export class TaskResponseDto {
   @ApiProperty({
     description: 'Unique identifier for the task',

@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -20,7 +21,13 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { OrganizationId } from '../auth/auth-context.decorator';
+import { AuthContext, OrganizationId } from '../auth/auth-context.decorator';
+import type { AuthContext as AuthContextType } from '../auth/types';
+import { callerHasPermission } from '../attachments/caller-permission';
+import {
+  redactAutomationRunsEvidence,
+  redactBrowserRunEvidence,
+} from './browser-run-evidence';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
 import { RequireAnyPermission } from '../auth/require-any-permission.decorator';
@@ -257,6 +264,8 @@ export class BrowserbaseController {
   @RequirePermission('task', 'read')
   @ApiOperation({
     summary: 'Get all browser automations for a task',
+    description:
+      'Run screenshots, evaluations and logs are evidence: callers without evidence:read get them as null.',
   })
   @ApiParam({ name: 'taskId', description: 'Task ID' })
   @ApiResponse({
@@ -267,11 +276,19 @@ export class BrowserbaseController {
   async getAutomationsForTask(
     @Param('taskId') taskId: string,
     @OrganizationId() organizationId: string,
+    @AuthContext() authContext: AuthContextType,
   ): Promise<BrowserAutomationResponseDto[]> {
-    return (await this.browserbaseService.getAutomationsWithPresignedUrls(
-      taskId,
-      organizationId,
-    )) as BrowserAutomationResponseDto[];
+    const automations =
+      await this.browserbaseService.getAutomationsWithPresignedUrls(
+        taskId,
+        organizationId,
+      );
+    if (await this.canReadEvidence(authContext)) {
+      return automations as BrowserAutomationResponseDto[];
+    }
+    return automations.map(
+      redactAutomationRunsEvidence,
+    ) as BrowserAutomationResponseDto[];
   }
 
   @Get('automations/:automationId')
@@ -538,6 +555,8 @@ export class BrowserbaseController {
   @RequirePermission('task', 'read')
   @ApiOperation({
     summary: 'Get run history for an automation',
+    description:
+      'Screenshots, evaluations and logs are evidence: callers without evidence:read get them as null.',
   })
   @ApiParam({ name: 'automationId', description: 'Automation ID' })
   @ApiResponse({
@@ -548,18 +567,27 @@ export class BrowserbaseController {
   async getAutomationRuns(
     @Param('automationId') automationId: string,
     @OrganizationId() organizationId: string,
+    @AuthContext() authContext: AuthContextType,
   ): Promise<BrowserAutomationRunResponseDto[]> {
-    return (await this.browserbaseService.getAutomationRuns(
+    const runs = await this.browserbaseService.getAutomationRuns(
       automationId,
       20,
       organizationId,
-    )) as BrowserAutomationRunResponseDto[];
+    );
+    if (await this.canReadEvidence(authContext)) {
+      return runs as BrowserAutomationRunResponseDto[];
+    }
+    return runs.map(
+      redactBrowserRunEvidence,
+    ) as BrowserAutomationRunResponseDto[];
   }
 
   @Get('runs/:runId')
   @RequirePermission('task', 'read')
   @ApiOperation({
     summary: 'Get a specific run by ID',
+    description:
+      'Screenshots, evaluations and logs are evidence: callers without evidence:read get run metadata only, with those fields null.',
   })
   @ApiParam({ name: 'runId', description: 'Run ID' })
   @ApiResponse({
@@ -570,11 +598,16 @@ export class BrowserbaseController {
   async getRunById(
     @Param('runId') runId: string,
     @OrganizationId() organizationId: string,
+    @AuthContext() authContext: AuthContextType,
   ): Promise<BrowserAutomationRunResponseDto | null> {
-    return (await this.browserbaseService.getRunWithPresignedUrl(
+    const run = await this.browserbaseService.getRunWithPresignedUrl(
       runId,
       organizationId,
-    )) as BrowserAutomationRunResponseDto | null;
+    );
+    if (!run || (await this.canReadEvidence(authContext))) {
+      return run as BrowserAutomationRunResponseDto | null;
+    }
+    return redactBrowserRunEvidence(run) as BrowserAutomationRunResponseDto;
   }
 
   @Get('runs/:runId/screenshot')
@@ -582,22 +615,37 @@ export class BrowserbaseController {
   @ApiOperation({
     summary: 'Redirect to a freshly signed screenshot URL',
     description:
-      'Issues a 302 redirect to a newly signed S3 URL so that "Open full size" links never serve an expired URL. Pass ?download=true to force an attachment download.',
+      'Issues a 302 redirect to a newly signed S3 URL so "Open full size" links never serve an expired URL. Pass ?download=true to force a download. Requires evidence:read.',
   })
   @ApiParam({ name: 'runId', description: 'Run ID' })
   @ApiResponse({ status: 302, description: 'Redirect to signed S3 URL' })
+  @ApiResponse({ status: 403, description: 'Caller lacks evidence:read' })
   @ApiResponse({ status: 404, description: 'Run or screenshot not found' })
   async redirectToScreenshot(
     @Param('runId') runId: string,
     @OrganizationId() organizationId: string,
+    @AuthContext() authContext: AuthContextType,
     @Res() res: Response,
     @Query('download') download?: string,
   ): Promise<void> {
+    if (!(await this.canReadEvidence(authContext))) {
+      throw new ForbiddenException(
+        'Run screenshots are evidence and require evidence:read',
+      );
+    }
     const url = await this.browserbaseService.getScreenshotRedirectUrl({
       runId,
       organizationId,
       download: download === 'true' || download === '1',
     });
     res.redirect(302, url);
+  }
+
+  private canReadEvidence(authContext: AuthContextType): Promise<boolean> {
+    return callerHasPermission({
+      authContext,
+      resource: 'evidence',
+      action: 'read',
+    });
   }
 }

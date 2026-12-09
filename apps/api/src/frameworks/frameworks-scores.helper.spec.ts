@@ -447,7 +447,7 @@ describe('frameworks-scores.helper', () => {
           draftContent: [{ secret: true }],
           isRequiredToSign: false,
           isArchived: false,
-          signedBy: [],
+          signedBy: ['mem_1', 'mem_2'],
         },
       ]);
       (mockDb.task.findMany as jest.Mock).mockResolvedValue([
@@ -468,10 +468,10 @@ describe('frameworks-scores.helper', () => {
       const scores = await getOverviewScores('org_1');
 
       expect(scores.policies.unpublishedPolicies).toEqual([
-        { id: 'pol_1', name: 'Draft', status: 'draft' },
+        { id: 'pol_1', name: 'Draft', status: 'draft', signedByCount: 2 },
       ]);
       expect(scores.policies.draftPolicies).toEqual([
-        { id: 'pol_1', name: 'Draft', status: 'draft' },
+        { id: 'pol_1', name: 'Draft', status: 'draft', signedByCount: 2 },
       ]);
       expect(scores.tasks.incompleteTasks).toHaveLength(1);
       expect(
