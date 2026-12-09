@@ -13,6 +13,7 @@ import {
   withCheckDisabled,
   withCheckEnabled,
 } from '../utils/disabled-task-checks';
+import { assertCheckMappedToTask } from '../utils/assert-check-mapped-to-task';
 
 /**
  * Handles enable/disable of a single integration check for a single task.
@@ -51,8 +52,12 @@ export class TaskIntegrationChecksService {
       connectionId,
       organizationId,
     );
-    await this.assertTaskInOrg(taskId, organizationId);
-    await this.assertCheckExists(connection.providerId, checkId);
+    const task = await this.loadTaskInOrg(taskId, organizationId);
+    await this.assertCheckMapped({
+      providerId: connection.providerId,
+      checkId,
+      task,
+    });
 
     const nextMetadata = withCheckDisabled(
       connection.metadata,
@@ -85,8 +90,12 @@ export class TaskIntegrationChecksService {
       connectionId,
       organizationId,
     );
-    await this.assertTaskInOrg(taskId, organizationId);
-    await this.assertCheckExists(connection.providerId, checkId);
+    const task = await this.loadTaskInOrg(taskId, organizationId);
+    await this.assertCheckMapped({
+      providerId: connection.providerId,
+      checkId,
+      task,
+    });
 
     const nextMetadata = withCheckEnabled(connection.metadata, taskId, checkId);
     await this.connectionService.updateConnectionMetadata(
@@ -111,17 +120,26 @@ export class TaskIntegrationChecksService {
     return connection;
   }
 
-  private async assertTaskInOrg(taskId: string, organizationId: string) {
+  private async loadTaskInOrg(taskId: string, organizationId: string) {
     const task = await db.task.findUnique({
       where: { id: taskId, organizationId },
-      select: { id: true },
+      select: { id: true, taskTemplateId: true },
     });
     if (!task) {
       throw new NotFoundException('Task not found');
     }
+    return task;
   }
 
-  private async assertCheckExists(providerId: string, checkId: string) {
+  private async assertCheckMapped({
+    providerId,
+    checkId,
+    task,
+  }: {
+    providerId: string;
+    checkId: string;
+    task: { taskTemplateId: string | null };
+  }) {
     const provider = await this.providerRepository.findById(providerId);
     if (!provider) {
       throw new NotFoundException('Provider not found');
@@ -136,5 +154,6 @@ export class TaskIntegrationChecksService {
         `Check "${checkId}" is not defined for provider "${provider.slug}"`,
       );
     }
+    assertCheckMappedToTask({ check, task });
   }
 }

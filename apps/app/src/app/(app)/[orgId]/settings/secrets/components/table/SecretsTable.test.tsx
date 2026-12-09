@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   setMockPermissions,
@@ -166,6 +166,17 @@ describe('SecretsTable permission gating', () => {
 
     expect(screen.getByText('GITHUB_TOKEN')).toBeInTheDocument();
     expect(screen.getByText('OPENAI_KEY')).toBeInTheDocument();
+  });
+
+  it('marks a revealed secret value for Sentry replay masking', async () => {
+    setMockPermissions(ADMIN_PERMISSIONS);
+    render(<SecretsTable initialSecrets={[sampleSecrets[0]]} />);
+
+    fireEvent.click(screen.getByTestId('view-icon').closest('button')!);
+
+    const valueElement = await screen.findByText('test-value');
+    expect(valueElement.closest('[data-sentry-mask]')).not.toBeNull();
+    expect(valueElement.closest('[data-sentry-unmask], .sentry-unmask')).toBeNull();
   });
 
   it('shows empty state when no secrets provided', () => {

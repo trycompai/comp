@@ -5,6 +5,7 @@ import type { OrganizationFromMe } from '@/types';
 import { auth } from '@/utils/auth';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@/lib/s3-presigner';
+import { isOwnLogoKey } from '@/lib/logo-key';
 import { cn } from '@trycompai/ui/cn';
 import { db, type Organization, Role } from '@db/server';
 import { cookies, headers } from 'next/headers';
@@ -33,11 +34,12 @@ export async function Sidebar({
   if (s3Client && APP_AWS_ORG_ASSETS_BUCKET) {
     await Promise.all(
       organizations.map(async (org) => {
-        if (org.logo) {
+        const logoKey = org.logo;
+        if (logoKey && isOwnLogoKey({ organizationId: org.id, key: logoKey })) {
           try {
             const command = new GetObjectCommand({
               Bucket: APP_AWS_ORG_ASSETS_BUCKET,
-              Key: org.logo,
+              Key: logoKey,
             });
             logoUrls[org.id] = await getSignedUrl(s3Client, command, { expiresIn: 3600 });
           } catch {

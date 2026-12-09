@@ -15,6 +15,10 @@ import { useServerFeatureFlags } from '../components/server-feature-flags-provid
  * or worse, a stale `false` persisted from an old session — and only the
  * server-evaluated value can turn the feature on. Mirrors PostHog "enabled"
  * semantics: `true` or any non-empty variant string counts as enabled.
+ *
+ * The live value can follow PostHog group properties that any holder of the
+ * public key can write, so use this only for cosmetic UI. Access decisions
+ * must use server-side `getFeatureFlags` (database-backed per organization).
  */
 export function useFeatureFlag(flagKey: string): boolean {
   const liveValue = useFeatureFlagEnabled(flagKey);

@@ -242,7 +242,7 @@ export function SecretsTable({ initialSecrets }: SecretsTableProps) {
                         onClick={() => handleCopySecret(secret.id)}
                         className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted px-2 py-1 font-mono text-sm transition-colors hover:bg-muted/80"
                       >
-                        <span className="max-w-[200px] truncate">
+                        <span className="max-w-[200px] truncate" data-sentry-mask>
                           {revealedSecrets[secret.id]}
                         </span>
                         <Copy className="h-3 w-3 shrink-0 text-muted-foreground" />

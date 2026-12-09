@@ -38,6 +38,11 @@ import { getSignedUrl } from '../app/s3';
 import { openai } from '@ai-sdk/openai';
 import { streamText, convertToModelMessages, type UIMessage } from 'ai';
 import { db } from '@db';
+import {
+  DeleteObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { refuseRemoteDownloads } from '../assistant-chat/refuse-remote-downloads';
 import { auth as triggerAuth, tasks } from '@trigger.dev/sdk';
 import type { updatePolicy } from '../trigger/policies/update-policy';
@@ -54,6 +59,11 @@ import type {
 import { CreatePolicyDto } from './dto/create-policy.dto';
 import { UpdatePolicyDto } from './dto/update-policy.dto';
 import { AISuggestPolicyRequestDto } from './dto/ai-suggest-policy.dto';
+import { AddPolicyControlsDto } from './dto/policy-controls.dto';
+import {
+  findOwnedControlIds,
+  unlinkForeignPolicyFromOwnControl,
+} from './policy-control-links';
 import {
   ConfirmPolicyPdfUploadedDto,
   PolicyPdfUploadUrlResponseDto,
@@ -292,7 +302,10 @@ export class PoliciesController {
         where: { id, organizationId, archivedAt: null },
         select: {
           id: true,
-          controls: { where: { archivedAt: null }, select: controlSelect },
+          controls: {
+            where: { archivedAt: null, organizationId },
+            select: controlSelect,
+          },
         },
       }),
       db.control.findMany({
@@ -670,8 +683,6 @@ export class PoliciesController {
       );
     }
 
-    const { S3Client, PutObjectCommand, DeleteObjectCommand } =
-      await import('@aws-sdk/client-s3');
     const bucketName = process.env.APP_AWS_BUCKET_NAME;
     if (!bucketName)
       throw new BadRequestException('File storage is not configured');
@@ -739,15 +750,20 @@ export class PoliciesController {
       }),
     );
     const oldPdfUrl = version.pdfUrl;
+    // Policy.pdfUrl mirrors the published version once the policy left draft.
     await db.$transaction([
       db.policyVersion.update({
         where: { id: version.id },
         data: { pdfUrl: s3Key },
       }),
-      db.policy.update({
-        where: { id },
-        data: { pdfUrl: s3Key, displayFormat: 'PDF' },
-      }),
+      ...(policy.status === 'draft' || version.id === policy.currentVersionId
+        ? [
+            db.policy.update({
+              where: { id },
+              data: { pdfUrl: s3Key, displayFormat: 'PDF' },
+            }),
+          ]
+        : []),
     ]);
 
     if (oldPdfUrl && oldPdfUrl !== s3Key) {
@@ -853,8 +869,6 @@ export class PoliciesController {
     @AuthContext() authContext: AuthContextType,
     @Query('versionId') versionId?: string,
   ) {
-    const { S3Client, DeleteObjectCommand } =
-      await import('@aws-sdk/client-s3');
     const bucketName = process.env.APP_AWS_BUCKET_NAME;
     if (!bucketName)
       throw new BadRequestException('File storage is not configured');
@@ -918,10 +932,14 @@ export class PoliciesController {
           where: { id: version.id },
           data: { pdfUrl: null },
         }),
-        db.policy.update({
-          where: { id },
-          data: { pdfUrl: null, displayFormat: 'EDITOR' },
-        }),
+        ...(policy.status === 'draft' || version.id === policy.currentVersionId
+          ? [
+              db.policy.update({
+                where: { id },
+                data: { pdfUrl: null, displayFormat: 'EDITOR' },
+              }),
+            ]
+          : []),
       ]);
     }
 
@@ -993,28 +1011,24 @@ export class PoliciesController {
   @RequirePermission('policy', 'update')
   @ApiOperation({ summary: 'Map controls to a policy' })
   @ApiParam(POLICY_PARAMS.policyId)
+  @ApiBody({ type: AddPolicyControlsDto })
   async addPolicyControls(
     @Param('id') id: string,
-    @Body() body: { controlIds: string[] },
+    @Body() body: AddPolicyControlsDto,
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
   ) {
-    const controlIds = body?.controlIds;
+    const requestedIds = body?.controlIds;
     if (
-      !Array.isArray(controlIds) ||
-      !controlIds.every((cid) => typeof cid === 'string' && cid.length > 0)
+      !Array.isArray(requestedIds) ||
+      !requestedIds.every((cid) => typeof cid === 'string' && cid.length > 0)
     ) {
       throw new BadRequestException('controlIds must be an array of control ids');
     }
-    const uniqueIds = [...new Set(controlIds)];
-    const ownedControls = await db.control.findMany({
-      where: { id: { in: uniqueIds }, organizationId },
-      select: { id: true },
+    const controlIds = await findOwnedControlIds({
+      controlIds: requestedIds,
+      organizationId,
     });
-    if (ownedControls.length !== uniqueIds.length) {
-      throw new BadRequestException('One or more controls were not found');
-    }
-
     await db.policy.update({
       where: { id, organizationId },
       data: {
@@ -1046,7 +1060,18 @@ export class PoliciesController {
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
   ) {
-    await db.$transaction(async (tx) => {
+    const ownPolicy = await db.policy.findFirst({
+      where: { id, organizationId },
+      select: { id: true },
+    });
+    if (!ownPolicy) {
+      await unlinkForeignPolicyFromOwnControl({
+        policyId: id,
+        controlId,
+        organizationId,
+      });
+    }
+    if (ownPolicy) await db.$transaction(async (tx) => {
       // Disconnect the implicit m2m link (used by custom-framework/direct policy
       // lists). Scoped by { id, organizationId }, so a foreign or missing policy
       // aborts the transaction here before anything is severed (tenant isolation).

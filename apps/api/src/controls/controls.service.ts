@@ -29,11 +29,11 @@ function isCustomReqOnInstance(
   return req.frameworkInstanceId === instance.id;
 }
 
-const controlInclude = {
+const controlInclude = (organizationId: string) => ({
   policies: {
     // Hide both sync-archived (archivedAt) and user-archived (isArchived)
     // policies — matching the documented Policy visibility rule.
-    where: { archivedAt: null, isArchived: false },
+    where: { archivedAt: null, isArchived: false, organizationId },
     select: { status: true, id: true, name: true },
   },
   tasks: {
@@ -54,7 +54,7 @@ const controlInclude = {
       },
     },
   },
-} satisfies Prisma.ControlInclude;
+} satisfies Prisma.ControlInclude);
 
 /** Linked policies on control detail: summary only, never content. */
 const linkedPolicySelect = {
@@ -107,7 +107,7 @@ export class ControlsService {
         orderBy,
         skip: (options.page - 1) * options.perPage,
         take: options.perPage,
-        include: controlInclude,
+        include: controlInclude(organizationId),
       }),
       db.control.count({ where }),
     ]);
@@ -134,7 +134,7 @@ export class ControlsService {
       where: { id: controlId, organizationId },
       include: {
         policies: {
-          where: { archivedAt: null, isArchived: false },
+          where: { archivedAt: null, isArchived: false, organizationId },
           select: linkedPolicySelect,
         },
         tasks: {
@@ -247,7 +247,7 @@ export class ControlsService {
       where: { id: controlId, organizationId },
       include: {
         policies: {
-          where: { archivedAt: null, isArchived: false },
+          where: { archivedAt: null, isArchived: false, organizationId },
           select: linkedPolicySelect,
         },
         tasks: { where: { archivedAt: null }, select: taskSelect },

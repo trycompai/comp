@@ -1,3 +1,4 @@
+import { db } from '@db/server';
 import type { Properties } from 'posthog-js';
 import type { PostHog } from 'posthog-node';
 
@@ -46,15 +47,26 @@ export async function identify(distinctId: string, properties?: Properties) {
   });
 }
 
+/**
+ * Server-side flag evaluation. With `groups.organization`, PostHog is asked
+ * WITHOUT groups: organization group properties can be written by anyone who
+ * holds the public project key, so per-org state comes only from the
+ * admin-managed `OrganizationFeatureFlag` rows, which win over PostHog.
+ */
 export async function getFeatureFlags(
   distinctId: string,
   options?: { groups?: Record<string, string> },
-) {
+): Promise<Record<string, string | boolean>> {
   const client = await getPostHogClient();
-  if (!client) return {};
+  const flags = client ? await client.getAllFlags(distinctId) : {};
 
-  const flags = await client.getAllFlags(distinctId, {
-    groups: options?.groups,
+  const organizationId = options?.groups?.organization;
+  if (!organizationId) return flags;
+
+  const rows = await db.organizationFeatureFlag.findMany({
+    where: { organizationId },
+    select: { flagKey: true, enabled: true },
   });
-  return flags;
+  const overlay = Object.fromEntries(rows.map((r) => [r.flagKey, r.enabled]));
+  return { ...flags, ...overlay };
 }

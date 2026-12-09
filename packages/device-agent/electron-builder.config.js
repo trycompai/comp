@@ -11,6 +11,7 @@ module.exports = {
     output: 'release',
   },
   asar: true,
+  afterPack: './scripts/electron-fuses.js',
   files: [
     'dist/main/**/*',
     'dist/preload/**/*',

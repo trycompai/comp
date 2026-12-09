@@ -242,7 +242,11 @@ describe('ControlsService', () => {
         expect.objectContaining({
           include: expect.objectContaining({
             policies: expect.objectContaining({
-              where: { archivedAt: null, isArchived: false },
+              where: {
+                archivedAt: null,
+                isArchived: false,
+                organizationId: expect.any(String),
+              },
             }),
           }),
         }),
@@ -272,7 +276,11 @@ describe('ControlsService', () => {
         expect.objectContaining({
           include: expect.objectContaining({
             policies: expect.objectContaining({
-              where: { archivedAt: null, isArchived: false },
+              where: {
+                archivedAt: null,
+                isArchived: false,
+                organizationId: expect.any(String),
+              },
             }),
             frameworkPolicyLinks: expect.objectContaining({
               where: {

@@ -199,7 +199,7 @@ export function selectQueueItem(params: {
 
 export function getApprovedInsertRequests(queue: TabQuestionQueue): {
   itemIds: string[];
-  answers: { fieldId: string; answer: string }[];
+  answers: { fieldId: string; answer: string; question: string }[];
 } {
   const approved = queue.items.filter(
     (item) => item.status === 'approved' && Boolean(item.answer),
@@ -207,7 +207,9 @@ export function getApprovedInsertRequests(queue: TabQuestionQueue): {
   return {
     itemIds: approved.map((item) => item.id),
     answers: approved.flatMap((item) =>
-      item.answer ? [{ fieldId: item.fieldId, answer: item.answer }] : [],
+      item.answer
+        ? [{ fieldId: item.fieldId, answer: item.answer, question: item.question }]
+        : [],
     ),
   };
 }
