@@ -79,7 +79,9 @@ describe('CredentialVaultService multi-DC api_domain handling', () => {
       api_domain: 'https://www.zohoapis.eu',
     });
 
-    const createInput = createSpy.mock.calls[0]?.[0];
+    const createInput = createSpy.mock.calls[0]?.[0] as
+      | { encryptedPayload: Record<string, unknown> }
+      | undefined;
     if (!createInput) throw new Error('Expected credential version to be created');
 
     // Stored as a plaintext string (not encrypted) so the check runtime can
@@ -109,7 +111,9 @@ describe('CredentialVaultService multi-DC api_domain handling', () => {
       token_type: 'Bearer',
     });
 
-    const createInput = createSpy.mock.calls[0]?.[0];
+    const createInput = createSpy.mock.calls[0]?.[0] as
+      | { encryptedPayload: Record<string, unknown> }
+      | undefined;
     if (!createInput) throw new Error('Expected credential version to be created');
 
     expect(createInput.encryptedPayload.api_domain).toBe(
@@ -129,7 +133,9 @@ describe('CredentialVaultService multi-DC api_domain handling', () => {
       token_type: 'Bearer',
     });
 
-    const createInput = createSpy.mock.calls[0]?.[0];
+    const createInput = createSpy.mock.calls[0]?.[0] as
+      | { encryptedPayload: Record<string, unknown> }
+      | undefined;
     if (!createInput) throw new Error('Expected credential version to be created');
 
     expect(createInput.encryptedPayload).not.toHaveProperty('api_domain');
@@ -150,7 +156,9 @@ describe('CredentialVaultService multi-DC api_domain handling', () => {
       }),
     ).resolves.toBeUndefined();
 
-    const createInput = createSpy.mock.calls[0]?.[0];
+    const createInput = createSpy.mock.calls[0]?.[0] as
+      | { encryptedPayload: Record<string, unknown> }
+      | undefined;
     if (!createInput) throw new Error('Expected credential version to be created');
     expect(createInput.encryptedPayload).not.toHaveProperty('api_domain');
   });

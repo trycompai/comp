@@ -36,6 +36,11 @@ function makeMember(overrides: { id: string; role: string | null }): Member & { 
     externalUserId: null,
     externalUserSource: null,
     fleetDmLabelId: null,
+    backgroundCheckExempt: false,
+    backgroundCheckExemptReason: null,
+    backgroundCheckExemptJustification: null,
+    onboardDate: null,
+    offboardDate: null,
     user: {
       id: `usr_${id}`,
       name: `User ${id}`,
@@ -50,6 +55,9 @@ function makeMember(overrides: { id: string; role: string | null }): Member & { 
       banReason: null,
       banExpires: null,
       twoFactorEnabled: false,
+      emailNotificationsUnsubscribed: false,
+      emailPreferences: null,
+      isPlatformAdmin: false,
     },
   } as Member & { user: User };
 }
