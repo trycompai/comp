@@ -24,6 +24,7 @@ export const weeklyTaskReminder = schedules.task({
         members: {
           some: {
             deactivated: false,
+            isActive: true,
             user: {
               sessions: {
                 some: {
@@ -41,6 +42,7 @@ export const weeklyTaskReminder = schedules.task({
         members: {
           where: {
             deactivated: false,
+            isActive: true,
           },
           select: {
             id: true,

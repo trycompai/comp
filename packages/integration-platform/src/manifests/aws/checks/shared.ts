@@ -145,6 +145,10 @@ export async function assumeAwsSession(
     return { credentials: injected.credentials, regions };
   }
 
+  // Confused-deputy guard lives in the API (assertCheckCredentialsBoundToOrg in
+  // apps/api aws-external-id-binding.ts), which runs before every check run
+  // because it can tell another org's id from a legacy custom `org_` value.
+
   // IAM is global — assume once in the first region; the creds work everywhere.
   const region = regions[0];
   const partition = awsPartitionForRegion(region);

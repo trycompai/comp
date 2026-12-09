@@ -38,7 +38,13 @@ export const cancelOnboarding = authActionClientWithoutOrg
       include: { organization: { select: { onboardingCompleted: true } } },
     });
 
-    if (!member) {
+    // `contains` is only a coarse pre-filter: a custom role named "Data owner"
+    // is not the owner, so require an exact `owner` token.
+    const isOwner = member?.role
+      .split(',')
+      .some((role) => role.trim() === 'owner');
+
+    if (!member || !isOwner) {
       return { success: false, error: 'Only the owner can cancel onboarding.' };
     }
 

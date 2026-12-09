@@ -2,6 +2,8 @@ import { AuditLogEntityType } from '@db';
 import { AuthenticatedRequest } from '../auth/types';
 import {
   COMMENT_ENTITY_TYPE_MAP,
+  FILE_PAYLOAD_KEYS,
+  MAX_AUDIT_STRING_LENGTH,
   MEMBER_REF_FIELDS,
   SENSITIVE_KEYS,
   SENSITIVE_KEY_PATTERN,
@@ -23,12 +25,20 @@ export type RelationMappingResult = {
   description: string;
 };
 
+/**
+ * The request path without query string or fragment. Audit labels must only
+ * depend on the route that ran, never on caller-appended URL text.
+ */
+export function stripQuery(url: string): string {
+  return url.split(/[?#]/)[0];
+}
+
 export function extractCommentContext(
-  path: string,
+  url: string,
   method: string,
   requestBody: Record<string, unknown> | undefined,
 ): AuditContextOverride | null {
-  if (!path.includes('/comments')) return null;
+  if (!/^\/v1\/comments(\/[^/]+)?\/?$/.test(stripQuery(url))) return null;
 
   if (method === 'POST' && requestBody) {
     const bodyEntityType = requestBody.entityType as string | undefined;
@@ -67,7 +77,7 @@ export function extractActionDescription(
 ): string | null {
   if (method !== 'POST') return null;
 
-  const pathWithoutQuery = path.split('?')[0];
+  const pathWithoutQuery = stripQuery(path);
 
   if (/\/vendors\/[^/]+\/trigger-assessment\/?$/.test(pathWithoutQuery))
     return 'Triggered vendor risk assessment';
@@ -85,7 +95,7 @@ export function extractDownloadDescription(
 ): string | null {
   if (method !== 'GET') return null;
 
-  const pathWithoutQuery = path.split('?')[0];
+  const pathWithoutQuery = stripQuery(path);
 
   if (/\/pdf\/signed-url\/?$/.test(pathWithoutQuery))
     return 'Downloaded policy PDF';
@@ -106,11 +116,12 @@ export function extractDownloadDescription(
  * that includes the version number from the response body.
  */
 export function extractVersionDescription(
-  path: string,
+  url: string,
   method: string,
   responseBody: unknown,
   requestBody?: Record<string, unknown>,
 ): string | null {
+  const path = stripQuery(url);
   // Only match policy version paths, not automation version paths
   const isPolicyVersionPath = /\/policies\/[^/]+\/versions(?:\/|$)/.test(path);
   const isApprovalPath = /\/(accept|deny)-changes\/?$/.test(path);
@@ -190,10 +201,11 @@ function extractDeletedVersionNumber(responseBody: unknown): number | null {
  * a human-readable description. Returns null for non-matching endpoints.
  */
 export function extractPolicyActionDescription(
-  path: string,
+  url: string,
   method: string,
   requestBody: Record<string, unknown> | undefined,
 ): string | null {
+  const path = stripQuery(url);
   // POST /v1/policies/:id/regenerate or /v1/tasks/:id/regenerate
   if (/\/regenerate\/?$/.test(path) && method === 'POST') {
     return path.includes('/tasks/')
@@ -256,7 +268,7 @@ export function extractPolicyActionDescription(
     if (method === 'DELETE') return 'Deleted browser automation';
   }
 
-  const pathWithoutQuery = path.split('?')[0];
+  const pathWithoutQuery = path;
 
   // POST /v1/policies/:id/pdf (upload)
   if (/\/pdf\/?$/.test(pathWithoutQuery) && method === 'POST') {
@@ -333,8 +345,30 @@ function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEYS.has(key) || SENSITIVE_KEY_PATTERN.test(key);
 }
 
+function truncateString(value: string): string {
+  if (value.length <= MAX_AUDIT_STRING_LENGTH) return value;
+  return `${value.slice(0, MAX_AUDIT_STRING_LENGTH)}… [truncated, ${value.length} characters]`;
+}
+
+/**
+ * Bounds a value stored whole in an audit change: long strings are truncated
+ * and an object or array longer than the limit once serialized is replaced by
+ * a size note.
+ */
+export function boundAuditValue(value: unknown): unknown {
+  if (typeof value === 'string') return truncateString(value);
+  if (!value || typeof value !== 'object' || value instanceof Date) {
+    return value;
+  }
+  const length = JSON.stringify(value)?.length ?? 0;
+  return length > MAX_AUDIT_STRING_LENGTH
+    ? `[omitted, ${length} characters]`
+    : value;
+}
+
 function sanitizeValue(key: string, value: unknown): unknown {
   if (isSensitiveKey(key)) return '[REDACTED]';
+  if (typeof value === 'string') return truncateString(value);
   if (value instanceof Date) return value.toISOString();
   // Arrays are logged rather than summarized, so a secret in a generically-named
   // field inside an array element (e.g. `extraFields: [{ label, value }]`) would
@@ -347,6 +381,7 @@ function sanitizeValue(key: string, value: unknown): unknown {
 }
 
 function summarizeArrayItem(item: unknown): unknown {
+  if (typeof item === 'string') return truncateString(item);
   if (item instanceof Date) return item.toISOString();
   if (item && typeof item === 'object') return '[Object]';
   return item;
@@ -360,6 +395,7 @@ export function buildChanges(
   const changes: ChangesRecord = {};
 
   for (const [key, newValue] of Object.entries(body)) {
+    if (FILE_PAYLOAD_KEYS.has(key)) continue;
     const previousRaw = previousValues?.[key];
 
     if (previousValues && String(previousRaw) === String(newValue)) continue;
@@ -371,8 +407,12 @@ export function buildChanges(
       const prevName = prevId ? memberNames[prevId] : null;
       const newName = newId ? memberNames[newId] : null;
       changes[displayLabel] = {
-        previous: prevName ? `${prevName} (${prevId})` : 'Unassigned',
-        current: newName ? `${newName} (${newId})` : 'Unassigned',
+        previous: prevName
+          ? truncateString(`${prevName} (${prevId})`)
+          : 'Unassigned',
+        current: newName
+          ? truncateString(`${newName} (${newId})`)
+          : 'Unassigned',
       };
       continue;
     }

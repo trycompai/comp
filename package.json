@@ -115,6 +115,7 @@
     "multer": "^2.2.0",
     "systeminformation": "^5.31.17",
     "tmp": "^0.2.7",
+    "unzipper": "^0.12.5",
     "dompurify": "^3.4.12",
     "ip-address": "^10.7.4",
     "postcss": "^8.5.11",

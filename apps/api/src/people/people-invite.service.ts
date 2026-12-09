@@ -17,6 +17,7 @@ import {
 } from '@trycompai/auth';
 import type { InviteItemDto } from './dto/invite-people.dto';
 import { MemberValidator } from './utils/member-validator';
+import { emailEqualsInsensitive } from '../utils/email-match';
 import { checkAutoCompletePhases } from '../frameworks/frameworks-timeline.helper';
 import { TimelinesService } from '../timelines/timelines.service';
 import {
@@ -191,7 +192,7 @@ export class PeopleInviteService {
 
     let userId = '';
     const existingUser = await db.user.findFirst({
-      where: { email: { equals: email, mode: 'insensitive' } },
+      where: { email: emailEqualsInsensitive(email) },
     });
 
     if (!existingUser) {
@@ -326,7 +327,7 @@ export class PeopleInviteService {
     } = params;
 
     const existingUser = await db.user.findFirst({
-      where: { email: { equals: email, mode: 'insensitive' } },
+      where: { email: emailEqualsInsensitive(email) },
     });
 
     if (existingUser) {

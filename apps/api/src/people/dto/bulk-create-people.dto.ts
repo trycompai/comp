@@ -18,7 +18,6 @@ export class BulkCreatePeopleDto {
         role: 'admin',
         department: 'it',
         isActive: true,
-        fleetDmLabelId: 123,
       },
       {
         userId: 'usr_def456ghi789',

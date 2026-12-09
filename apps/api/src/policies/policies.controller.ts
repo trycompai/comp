@@ -33,12 +33,20 @@ import {
   ApiExtraModels,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '../app/s3';
 import { openai } from '@ai-sdk/openai';
 import { streamText, convertToModelMessages, type UIMessage } from 'ai';
 import { db } from '@db';
+import {
+  DeleteObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import { refuseRemoteDownloads } from '../assistant-chat/refuse-remote-downloads';
 import { auth as triggerAuth, tasks } from '@trigger.dev/sdk';
 import type { updatePolicy } from '../trigger/policies/update-policy';
-import { AuditRead } from '../audit/skip-audit-log.decorator';
+import { AuditBodyKeys, AuditRead } from '../audit/skip-audit-log.decorator';
 import { AuthContext, OrganizationId } from '../auth/auth-context.decorator';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
@@ -51,6 +59,11 @@ import type {
 import { CreatePolicyDto } from './dto/create-policy.dto';
 import { UpdatePolicyDto } from './dto/update-policy.dto';
 import { AISuggestPolicyRequestDto } from './dto/ai-suggest-policy.dto';
+import { AddPolicyControlsDto } from './dto/policy-controls.dto';
+import {
+  findOwnedControlIds,
+  unlinkForeignPolicyFromOwnControl,
+} from './policy-control-links';
 import {
   ConfirmPolicyPdfUploadedDto,
   PolicyPdfUploadUrlResponseDto,
@@ -85,6 +98,15 @@ import {
   UPDATE_VERSION_CONTENT_RESPONSES,
 } from './schemas/version-responses';
 import { PolicyResponseDto } from './dto/policy-responses.dto';
+import {
+  PolicyReadAccessGuard,
+  PolicyReadIds,
+  PolicyReadVersions,
+} from './policy-read-access.guard';
+import {
+  publishedPdfUrl,
+  publishedPolicyFields,
+} from './published-policy-fields';
 
 function parsePolicyIdsParam(
   raw: string | string[] | undefined,
@@ -105,7 +127,7 @@ function parsePolicyIdsParam(
 @ApiTags('Policies')
 @ApiExtraModels(PolicyResponseDto)
 @Controller({ path: 'policies', version: '1' })
-@UseGuards(HybridAuthGuard, PermissionGuard)
+@UseGuards(HybridAuthGuard, PermissionGuard, PolicyReadAccessGuard)
 @ApiSecurity('apikey')
 @ApiHeader({
   name: 'X-Organization-Id',
@@ -144,11 +166,13 @@ export class PoliciesController {
     @AuthContext() authContext: AuthContextType,
     @Query('excludeContent') excludeContent?: string,
     @Query('includeArchived') includeArchived?: string,
+    @PolicyReadIds() readablePolicyIds?: string[],
   ) {
     const policies = await this.policiesService.findAll({
       organizationId,
       excludeContent: excludeContent === 'true',
       includeArchived: includeArchived === 'true',
+      readablePolicyIds,
     });
 
     return {
@@ -215,12 +239,17 @@ export class PoliciesController {
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
     @Query('policyIds') policyIdsParam?: string | string[],
+    @PolicyReadIds() readablePolicyIds?: string[],
   ) {
     const policyIds = parsePolicyIdsParam(policyIdsParam);
 
     const result = await this.policiesService.downloadAllPoliciesPdf(
       organizationId,
-      policyIds,
+      readablePolicyIds === undefined
+        ? policyIds
+        : readablePolicyIds.filter(
+            (id) => !policyIds || policyIds.includes(id),
+          ),
     );
 
     return {
@@ -270,7 +299,10 @@ export class PoliciesController {
         where: { id, organizationId, archivedAt: null },
         select: {
           id: true,
-          controls: { where: { archivedAt: null }, select: controlSelect },
+          controls: {
+            where: { archivedAt: null, organizationId },
+            select: controlSelect,
+          },
         },
       }),
       db.control.findMany({
@@ -491,6 +523,7 @@ export class PoliciesController {
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
     @Query('versionId') versionId?: string,
+    @PolicyReadIds() readablePolicyIds?: string[],
   ) {
     // Find the PDF URL from version or policy
     let pdfUrl: string | null = null;
@@ -512,9 +545,11 @@ export class PoliciesController {
     if (!pdfUrl) {
       const policy = await db.policy.findFirst({
         where: { id, organizationId, archivedAt: null, isArchived: false },
-        select: { pdfUrl: true },
+        select: { pdfUrl: true, currentVersion: { select: { pdfUrl: true } } },
       });
-      pdfUrl = policy?.pdfUrl ?? null;
+      if (!policy) pdfUrl = null;
+      else if (readablePolicyIds !== undefined) pdfUrl = publishedPdfUrl(policy);
+      else pdfUrl = policy.pdfUrl;
     }
 
     if (!pdfUrl) {
@@ -531,8 +566,6 @@ export class PoliciesController {
     }
 
     // Generate signed URL
-    const { S3Client, GetObjectCommand } = await import('@aws-sdk/client-s3');
-    const { getSignedUrl } = await import('../app/s3.js');
     const bucketName = process.env.APP_AWS_BUCKET_NAME;
 
     if (!bucketName) {
@@ -647,8 +680,6 @@ export class PoliciesController {
       );
     }
 
-    const { S3Client, PutObjectCommand, DeleteObjectCommand } =
-      await import('@aws-sdk/client-s3');
     const bucketName = process.env.APP_AWS_BUCKET_NAME;
     if (!bucketName)
       throw new BadRequestException('File storage is not configured');
@@ -716,15 +747,20 @@ export class PoliciesController {
       }),
     );
     const oldPdfUrl = version.pdfUrl;
+    // Policy.pdfUrl mirrors the published version once the policy left draft.
     await db.$transaction([
       db.policyVersion.update({
         where: { id: version.id },
         data: { pdfUrl: s3Key },
       }),
-      db.policy.update({
-        where: { id },
-        data: { pdfUrl: s3Key, displayFormat: 'PDF' },
-      }),
+      ...(policy.status === 'draft' || version.id === policy.currentVersionId
+        ? [
+            db.policy.update({
+              where: { id },
+              data: { pdfUrl: s3Key, displayFormat: 'PDF' },
+            }),
+          ]
+        : []),
     ]);
 
     if (oldPdfUrl && oldPdfUrl !== s3Key) {
@@ -830,8 +866,6 @@ export class PoliciesController {
     @AuthContext() authContext: AuthContextType,
     @Query('versionId') versionId?: string,
   ) {
-    const { S3Client, DeleteObjectCommand } =
-      await import('@aws-sdk/client-s3');
     const bucketName = process.env.APP_AWS_BUCKET_NAME;
     if (!bucketName)
       throw new BadRequestException('File storage is not configured');
@@ -895,10 +929,14 @@ export class PoliciesController {
           where: { id: version.id },
           data: { pdfUrl: null },
         }),
-        db.policy.update({
-          where: { id },
-          data: { pdfUrl: null, displayFormat: 'EDITOR' },
-        }),
+        ...(policy.status === 'draft' || version.id === policy.currentVersionId
+          ? [
+              db.policy.update({
+                where: { id },
+                data: { pdfUrl: null, displayFormat: 'EDITOR' },
+              }),
+            ]
+          : []),
       ]);
     }
 
@@ -924,6 +962,7 @@ export class PoliciesController {
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
     @Query('versionId') versionId?: string,
+    @PolicyReadIds() readablePolicyIds?: string[],
   ) {
     let pdfUrl: string | null = null;
 
@@ -937,14 +976,14 @@ export class PoliciesController {
     if (!pdfUrl) {
       const policy = await db.policy.findFirst({
         where: { id, organizationId, archivedAt: null },
-        select: { pdfUrl: true },
+        select: { pdfUrl: true, currentVersion: { select: { pdfUrl: true } } },
       });
-      pdfUrl = policy?.pdfUrl ?? null;
+      if (!policy) pdfUrl = null;
+      else if (readablePolicyIds !== undefined) pdfUrl = publishedPdfUrl(policy);
+      else pdfUrl = policy.pdfUrl;
     }
     if (!pdfUrl) return { url: null };
 
-    const { S3Client, GetObjectCommand } = await import('@aws-sdk/client-s3');
-    const { getSignedUrl } = await import('../app/s3.js');
     const bucketName = process.env.APP_AWS_BUCKET_NAME;
     if (!bucketName) return { url: null };
 
@@ -969,17 +1008,29 @@ export class PoliciesController {
   @RequirePermission('policy', 'update')
   @ApiOperation({ summary: 'Map controls to a policy' })
   @ApiParam(POLICY_PARAMS.policyId)
+  @ApiBody({ type: AddPolicyControlsDto })
   async addPolicyControls(
     @Param('id') id: string,
-    @Body() body: { controlIds: string[] },
+    @Body() body: AddPolicyControlsDto,
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
   ) {
+    const requestedIds = body?.controlIds;
+    if (
+      !Array.isArray(requestedIds) ||
+      !requestedIds.every((cid) => typeof cid === 'string' && cid.length > 0)
+    ) {
+      throw new BadRequestException('controlIds must be an array of control ids');
+    }
+    const controlIds = await findOwnedControlIds({
+      controlIds: requestedIds,
+      organizationId,
+    });
     await db.policy.update({
       where: { id, organizationId },
       data: {
         controls: {
-          connect: body.controlIds.map((cid) => ({ id: cid })),
+          connect: controlIds.map((cid) => ({ id: cid })),
         },
       },
     });
@@ -1006,7 +1057,18 @@ export class PoliciesController {
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
   ) {
-    await db.$transaction(async (tx) => {
+    const ownPolicy = await db.policy.findFirst({
+      where: { id, organizationId },
+      select: { id: true },
+    });
+    if (!ownPolicy) {
+      await unlinkForeignPolicyFromOwnControl({
+        policyId: id,
+        controlId,
+        organizationId,
+      });
+    }
+    if (ownPolicy) await db.$transaction(async (tx) => {
       // Disconnect the implicit m2m link (used by custom-framework/direct policy
       // lists). Scoped by { id, organizationId }, so a foreign or missing policy
       // aborts the transaction here before anything is severed (tenant isolation).
@@ -1053,11 +1115,15 @@ export class PoliciesController {
     @Param('id') id: string,
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
+    @PolicyReadIds() readablePolicyIds?: string[],
   ) {
     const policy = await this.policiesService.findById(id, organizationId);
 
     return {
       ...policy,
+      ...(readablePolicyIds === undefined
+        ? {}
+        : publishedPolicyFields({ policy })),
       authType: authContext.authType,
       ...(authContext.userId && {
         authenticatedUser: {
@@ -1168,11 +1234,21 @@ export class PoliciesController {
     @Param('id') id: string,
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
+    @PolicyReadVersions() readableVersionIds?: string[],
   ) {
     const data = await this.policiesService.getVersions(id, organizationId);
 
     return {
-      data,
+      data:
+        readableVersionIds === undefined
+          ? data
+          : {
+              ...data,
+              pendingVersionId: null,
+              versions: data.versions.filter(({ id: versionId }) =>
+                readableVersionIds.includes(versionId),
+              ),
+            },
       authType: authContext.authType,
       ...(authContext.userId && {
         authenticatedUser: {
@@ -1197,6 +1273,7 @@ export class PoliciesController {
     @Param('versionId') versionId: string,
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
+    @PolicyReadVersions() readableVersionIds?: string[],
   ) {
     const data = await this.policiesService.getVersionById(
       id,
@@ -1205,7 +1282,10 @@ export class PoliciesController {
     );
 
     return {
-      data,
+      data:
+        readableVersionIds === undefined
+          ? data
+          : { ...data, pendingVersionId: null },
       authType: authContext.authType,
       ...(authContext.userId && {
         authenticatedUser: {
@@ -1434,6 +1514,7 @@ export class PoliciesController {
   })
   @ApiParam(POLICY_PARAMS.policyId)
   @ApiExtension('x-speakeasy-mcp', { name: 'accept-policy-changes' })
+  @AuditBodyKeys('approverId', 'comment')
   async acceptPolicyChanges(
     @Param('id') id: string,
     @Body() body: { approverId: string; comment?: string },
@@ -1463,6 +1544,7 @@ export class PoliciesController {
   @RequirePermission('policy', 'update')
   @ApiOperation({ summary: 'Deny pending policy changes' })
   @ApiParam(POLICY_PARAMS.policyId)
+  @AuditBodyKeys('approverId', 'comment')
   async denyPolicyChanges(
     @Param('id') id: string,
     @Body() body: { approverId: string; comment?: string },
@@ -1570,6 +1652,7 @@ Keep responses helpful and focused on the policy editing task.`;
       model: openai('gpt-5.5'),
       system: systemPrompt,
       messages: await convertToModelMessages(messages),
+      experimental_download: refuseRemoteDownloads,
     });
 
     return result.pipeTextStreamToResponse(res);

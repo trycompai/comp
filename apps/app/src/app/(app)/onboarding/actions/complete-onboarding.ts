@@ -161,6 +161,7 @@ export const completeOnboarding = authActionClientWithoutOrg
                     website: vendor.website,
                     company_name: vendor.name,
                     approved: false,
+                    tenantSubmitted: true,
                   },
                 });
               }

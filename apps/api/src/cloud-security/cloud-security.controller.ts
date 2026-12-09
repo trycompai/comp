@@ -23,6 +23,7 @@ import { OrganizationId } from '../auth/auth-context.decorator';
 import {
   CloudSecurityService,
   ConnectionNotFoundError,
+  RunNotFoundError,
 } from './cloud-security.service';
 import { CloudSecurityQueryService } from './cloud-security-query.service';
 import { CloudSecurityLegacyService } from './cloud-security-legacy.service';
@@ -43,6 +44,10 @@ import {
   type GcpSetupStepId,
 } from './providers/gcp-security.service';
 import { AzureSecurityService } from './providers/azure-security.service';
+import {
+  describeAzureError,
+  isAzureSubscriptionId,
+} from './providers/azure/azure-arm-url';
 
 @Controller({ path: 'cloud-security', version: '1' })
 export class CloudSecurityController {
@@ -744,6 +749,14 @@ export class CloudSecurityController {
       }
 
       // Step 2: Verify Defender access
+      if (subscriptionId && !isAzureSubscriptionId(subscriptionId)) {
+        steps.push({
+          name: 'Subscription ID',
+          success: false,
+          error: 'The saved subscription ID is not a valid Azure GUID.',
+        });
+        subscriptionId = undefined;
+      }
       if (subscriptionId) {
         try {
           const resp = await fetch(
@@ -877,6 +890,15 @@ export class CloudSecurityController {
         });
         return { steps, subscriptionId: null };
       }
+      if (!isAzureSubscriptionId(subscriptionId)) {
+        steps.push({
+          name: 'Subscription ID',
+          success: false,
+          error:
+            'The subscription ID is not a valid Azure GUID. Go to the Azure integration settings to detect it again.',
+        });
+        return { steps, subscriptionId: null };
+      }
 
       // Step 1: Validate credentials (token exchange)
       let accessToken: string | null = null;
@@ -906,11 +928,11 @@ export class CloudSecurityController {
         if (resp.ok) {
           steps.push({ name: 'Subscription access verified', success: true });
         } else {
-          const errorText = await resp.text();
+          const errorText = await describeAzureError(resp);
           steps.push({
             name: 'Subscription access',
             success: false,
-            error: `Cannot access subscription. Assign "Reader" role to the app registration. (${resp.status}: ${errorText.slice(0, 200)})`,
+            error: `Cannot access subscription. Assign "Reader" role to the app registration. (${errorText})`,
           });
         }
       } catch {
@@ -983,7 +1005,13 @@ export class CloudSecurityController {
   @Get('runs/:runId')
   @UseGuards(HybridAuthGuard, PermissionGuard)
   @RequirePermission('integration', 'read')
-  @ApiOperation({ summary: 'Get a cloud security scan run by ID' })
+  @ApiOperation({
+    summary: 'Get a cloud security scan run by ID',
+    description:
+      'Poll a scan started by POST /v1/cloud-security/trigger/{connectionId}; pass that connectionId. ' +
+      'Returns completed, success, and the scan output when done. ' +
+      'Runs of other tasks, connections, or organizations return 404.',
+  })
   async getRunStatus(
     @Param('runId') runId: string,
     @Query('connectionId') connectionId: string,
@@ -1005,6 +1033,9 @@ export class CloudSecurityController {
     } catch (error) {
       if (error instanceof ConnectionNotFoundError) {
         throw new HttpException('Connection not found', HttpStatus.NOT_FOUND);
+      }
+      if (error instanceof RunNotFoundError) {
+        throw new HttpException('Run not found', HttpStatus.NOT_FOUND);
       }
       const message =
         error instanceof Error ? error.message : 'Failed to get run status';

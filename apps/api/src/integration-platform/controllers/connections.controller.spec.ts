@@ -24,6 +24,11 @@ jest.mock('@trycompai/auth', () => ({
 jest.mock('@db', () => ({
   db: {
     integrationProvider: { findUnique: jest.fn() },
+    organization: {
+      findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(where.id === 'org_victim' ? { id: 'org_victim' } : null),
+      ),
+    },
   },
 }));
 
@@ -269,6 +274,29 @@ describe('ConnectionsController', () => {
   });
 
   describe('createConnection', () => {
+    it("should reject an AWS connection that names another org's External ID", async () => {
+      mockedGetManifest.mockReturnValue({
+        id: 'aws',
+        name: 'Amazon Web Services',
+        auth: { type: 'custom', config: {} },
+      } as never);
+
+      await expect(
+        controller.createConnection('org_attacker', {
+          providerSlug: 'aws',
+          credentials: {
+            roleArn: 'arn:aws:iam::123456789012:role/CompAI-Auditor',
+            externalId: 'org_victim',
+            regions: ['us-east-1'],
+          },
+        }),
+      ).rejects.toThrow(/must be your Comp AI organization ID \(org_attacker\)/);
+      expect(mockConnectionService.createConnection).not.toHaveBeenCalled();
+      expect(
+        mockCredentialVaultService.storeApiKeyCredentials,
+      ).not.toHaveBeenCalled();
+    });
+
     it('should create a connection for non-OAuth provider', async () => {
       const manifest = {
         id: 'datadog',
@@ -384,6 +412,25 @@ describe('ConnectionsController', () => {
         'conn_1',
       );
       expect(result.success).toBe(true);
+    });
+
+    it("should refuse an AWS connection holding another org's External ID", async () => {
+      mockConnectionService.getConnectionForOrg.mockResolvedValue({
+        id: 'conn_1',
+        organizationId: 'org_attacker',
+        provider: { slug: 'aws' },
+      });
+      mockCredentialVaultService.getDecryptedCredentials.mockResolvedValue({
+        roleArn: 'arn:aws:iam::123456789012:role/CompAI-Auditor',
+        externalId: 'org_victim',
+        regions: ['us-east-1'],
+      });
+
+      const result = await controller.testConnection('conn_1', 'org_attacker');
+
+      expect(result.success).toBe(false);
+      expect(result.message).toMatch(/another Comp AI organization/);
+      expect(mockConnectionService.setConnectionError).toHaveBeenCalled();
     });
   });
 
@@ -641,6 +688,36 @@ describe('ConnectionsController', () => {
         app_key: 'existing',
       });
       expect(result).toEqual({ success: true });
+    });
+
+    it("should reject switching an AWS connection to another org's External ID", async () => {
+      mockConnectionService.getConnectionForOrg.mockResolvedValue({
+        id: 'conn_1',
+        organizationId: 'org_attacker',
+        status: 'active',
+        provider: { slug: 'aws' },
+      });
+      mockedGetManifest.mockReturnValue({
+        id: 'aws',
+        auth: { type: 'custom', config: {} },
+      } as never);
+      mockCredentialVaultService.getDecryptedCredentials.mockResolvedValue({
+        roleArn: 'arn:aws:iam::111122223333:role/CompAI-Auditor',
+        externalId: 'org_attacker',
+        regions: ['us-east-1'],
+      });
+
+      await expect(
+        controller.updateCredentials('conn_1', 'org_attacker', {
+          credentials: {
+            roleArn: 'arn:aws:iam::123456789012:role/CompAI-Auditor',
+            externalId: 'org_victim',
+          },
+        }),
+      ).rejects.toThrow(/must be your Comp AI organization ID/);
+      expect(
+        mockCredentialVaultService.storeApiKeyCredentials,
+      ).not.toHaveBeenCalled();
     });
 
     it('should activate connection if it was in error state', async () => {

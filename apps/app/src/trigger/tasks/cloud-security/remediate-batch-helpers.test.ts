@@ -40,8 +40,10 @@ vi.mock('./api-response', () => ({
 }));
 
 import { Prisma, db } from '@db/server';
+import { postCloudSecurityApi } from './api-response';
 import {
   persistProgress,
+  tryFix,
   type BatchProgress,
   type FindingProgress,
 } from './remediate-batch-helpers';
@@ -87,6 +89,21 @@ function progress(findings: FindingProgress[]): BatchProgress {
 beforeEach(() => {
   vi.clearAllMocks();
   remediationBatch.updateMany.mockResolvedValue({ count: 1 });
+});
+
+describe('tryFix', () => {
+  it('does not run a signed plan nobody reviewed', async () => {
+    const post = postCloudSecurityApi as Mock;
+    post.mockResolvedValueOnce({ data: { guidedOnly: false, approvalToken: 'signed.plan' } });
+
+    const result = await tryFix(finding({}), 'icn_1', 'org_1', 'usr_1');
+
+    expect(result.status).toBe('skipped');
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalledWith(
+      expect.objectContaining({ path: '/v1/cloud-security/remediation/execute' }),
+    );
+  });
 });
 
 describe('persistProgress', () => {

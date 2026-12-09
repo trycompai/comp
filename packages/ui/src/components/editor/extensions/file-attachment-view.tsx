@@ -7,7 +7,12 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { cn } from '../../../utils';
 import { Button } from '../../button';
-import { toSafeAttachmentUrl } from '../utils/safe-attachment-url';
+import {
+  ATTACHMENT_WINDOW_FEATURES,
+  toSafeAttachmentUrl,
+  toTrustedStoredAttachmentUrl,
+} from '../utils/safe-attachment-url';
+import { downloadAttachment } from '../utils/download-attachment';
 import type { FileAttachmentAttributes } from './file-attachment';
 
 type FileAttachmentViewProps = ReactNodeViewProps & {
@@ -28,9 +33,11 @@ export function FileAttachmentView({
   extension,
 }: FileAttachmentViewProps) {
   const { name, size, downloadUrl: storedDownloadUrl, type: fileType, id } = node.attrs;
-  const downloadUrl = toSafeAttachmentUrl(storedDownloadUrl);
   const editable = editor.isEditable;
   const resolveDownloadUrl = extension?.options?.getDownloadUrl;
+  // With an id and a resolver, the URL always comes from the API, never from document content.
+  const resolvesFromId = Boolean(resolveDownloadUrl && id);
+  const downloadUrl = resolvesFromId ? null : toTrustedStoredAttachmentUrl(storedDownloadUrl);
   const onDelete = extension?.options?.onDelete;
 
   // State to track the current image URL (may be refreshed)
@@ -45,22 +52,7 @@ export function FileAttachmentView({
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
-  const downloadFile = async (url: string) => {
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Failed to download file: ${response.statusText}`);
-    }
-
-    const blob = await response.blob();
-    const objectUrl = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = name || 'attachment';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(objectUrl);
-  };
+  const downloadFile = (url: string) => downloadAttachment({ url, name });
 
   const handleDownload = async () => {
     // Try using the refreshed image URL first, then fall back to stored downloadUrl
@@ -81,7 +73,7 @@ export function FileAttachmentView({
     }
 
     try {
-      const freshUrl = await resolveDownloadUrl(id);
+      const freshUrl = toSafeAttachmentUrl(await resolveDownloadUrl(id));
       if (!freshUrl) {
         throw new Error('Failed to refresh download URL');
       }
@@ -99,7 +91,7 @@ export function FileAttachmentView({
   };
 
   const showImagePreview =
-    Boolean(imageUrl || downloadUrl) && (fileType?.startsWith('image/') || hasImageExtension(name));
+    Boolean(imageUrl || downloadUrl || resolvesFromId) && (fileType?.startsWith('image/') || hasImageExtension(name));
 
   // Refresh image URL when it expires
   const refreshImageUrl = async () => {
@@ -107,7 +99,7 @@ export function FileAttachmentView({
 
     setIsRefreshing(true);
     try {
-      const freshUrl = await resolveDownloadUrl(id);
+      const freshUrl = toSafeAttachmentUrl(await resolveDownloadUrl(id));
       if (freshUrl) {
         setImageUrl(freshUrl);
         // Update the node attributes so the refreshed URL persists
@@ -142,7 +134,8 @@ export function FileAttachmentView({
   const handleImageClick = () => {
     const urlToOpen = imageUrl || downloadUrl;
     if (urlToOpen) {
-      window.open(urlToOpen, '_blank');
+      const opened = window.open(urlToOpen, '_blank', ATTACHMENT_WINDOW_FEATURES);
+      if (opened) opened.opener = null;
     }
   };
 
@@ -179,19 +172,21 @@ export function FileAttachmentView({
             e.stopPropagation();
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={imageUrl || downloadUrl || ''}
-            alt={name}
-            className="block h-auto max-h-[400px] max-w-full object-contain cursor-pointer rounded-md border border-border bg-background"
-            loading="lazy"
-            draggable={false}
-            onError={handleImageError}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleImageClick();
-            }}
-          />
+          {(imageUrl || downloadUrl) && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={imageUrl || downloadUrl || ''}
+              alt={name}
+              className="block h-auto max-h-[400px] max-w-full object-contain cursor-pointer rounded-md border border-border bg-background"
+              loading="lazy"
+              draggable={false}
+              onError={handleImageError}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleImageClick();
+              }}
+            />
+          )}
           <div className="absolute top-2 right-2 flex gap-1 rounded-md bg-background/80 p-1 shadow-sm">
             {(imageUrl || downloadUrl) && (
               <Button
@@ -252,7 +247,7 @@ export function FileAttachmentView({
               <span className="text-xs text-muted-foreground">{formatFileSize(size)}</span>
             )}
           </div>
-          {downloadUrl && (
+          {(downloadUrl || resolvesFromId) && (
             <Button
               type="button"
               variant="ghost"

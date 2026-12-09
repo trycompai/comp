@@ -23,6 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { filterValidIamActions } from './iam-actions';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRealtimeRun } from '@trigger.dev/react-hooks';
 import {
@@ -109,20 +110,21 @@ function FindingPermissions({
 }) {
   const [copied, setCopied] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const validPermissions = useMemo(() => filterValidIamActions(permissions), [permissions]);
 
   // Group by service
   const grouped = useMemo(() => {
     const groups: Record<string, string[]> = {};
-    for (const p of permissions) {
+    for (const p of validPermissions) {
       const [svc, action] = p.split(':');
       if (svc && action) (groups[svc] ??= []).push(action);
     }
     return groups;
-  }, [permissions]);
+  }, [validPermissions]);
 
   const script = [
     'ROLE="CompAI-Remediator" POLICY="CompAI-BatchPermissions"',
-    `NEW='${JSON.stringify(permissions)}'`,
+    `NEW='${JSON.stringify(validPermissions)}'`,
     'CUR=$(aws iam get-role-policy --role-name "$ROLE" --policy-name "$POLICY" --query \'PolicyDocument.Statement[0].Action\' --output json 2>/dev/null || echo \'[]\')',
     'MERGED=$(echo "$CUR $NEW" | jq -s \'add | unique\')',
     'aws iam put-role-policy --role-name "$ROLE" --policy-name "$POLICY" --policy-document "{\\"Version\\":\\"2012-10-17\\",\\"Statement\\":[{\\"Effect\\":\\"Allow\\",\\"Action\\":$MERGED,\\"Resource\\":\\"*\\"}]}"',
@@ -141,28 +143,33 @@ function FindingPermissions({
         ))}
       </div>
       <div className="flex gap-1.5">
-        <button
-          type="button"
-          onClick={() => {
-            navigator.clipboard.writeText(script);
-            setCopied(true);
-            toast.success('Script copied');
-            setTimeout(() => setCopied(false), 2000);
-          }}
-          className="inline-flex items-center gap-1 rounded border bg-background px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
-        >
-          {copied ? <Check className="h-2.5 w-2.5 text-emerald-500" /> : <Copy className="h-2.5 w-2.5" />}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-        <a
-          href="https://console.aws.amazon.com/cloudshell"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 rounded border bg-background px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ExternalLink className="h-2.5 w-2.5" />
-          CloudShell
-        </a>
+        {/* No script when every permission was rejected: an empty Action list fails in AWS. */}
+        {validPermissions.length > 0 && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(script);
+                setCopied(true);
+                toast.success('Script copied');
+                setTimeout(() => setCopied(false), 2000);
+              }}
+              className="inline-flex items-center gap-1 rounded border bg-background px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+            >
+              {copied ? <Check className="h-2.5 w-2.5 text-emerald-500" /> : <Copy className="h-2.5 w-2.5" />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+            <a
+              href="https://console.aws.amazon.com/cloudshell"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded border bg-background px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <ExternalLink className="h-2.5 w-2.5" />
+              CloudShell
+            </a>
+          </>
+        )}
         <button
           type="button"
           onClick={async () => {
@@ -203,7 +210,7 @@ function MissingPermsBanner({
       }
     }
     const groups: Record<string, string[]> = {};
-    for (const p of [...perms].sort()) {
+    for (const p of filterValidIamActions([...perms]).sort()) {
       const [svc, action] = p.split(':');
       if (!svc || !action) continue;
       (groups[svc] ??= []).push(action);

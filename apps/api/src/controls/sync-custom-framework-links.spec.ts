@@ -7,6 +7,7 @@ const mockDb = {
   frameworkControlPolicyLink: { createMany: jest.fn() },
   frameworkControlTaskLink: { createMany: jest.fn() },
   frameworkControlDocumentTypeLink: { createMany: jest.fn() },
+  $transaction: (run: (tx: unknown) => Promise<unknown>) => run(mockDb),
 };
 
 jest.mock('@db', () => ({

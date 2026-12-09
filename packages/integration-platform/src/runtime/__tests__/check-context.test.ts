@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import type { IntegrationManifest } from '../../types';
 import { createCheckContext, isTransientTransportError } from '../check-context';
+import { usePublicDns } from './public-dns';
+
+usePublicDns();
 
 // Minimal manifest for a dynamic single-fetch availability check (Neon/Cloudflare
 // shape): api_key auth, one baseUrl, no checks defined in code.

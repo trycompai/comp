@@ -1,108 +1,190 @@
 'use client';
 
-import { Icons } from '@trycompai/ui/icons';
-import { Card, CardContent, CardHeader, CardTitle } from '@trycompai/ui/card';
-import { Loader2, CheckCircle2 } from 'lucide-react';
+import { useSession } from '@/app/lib/auth-client';
+import { deviceSignInCode } from '@/app/lib/device-sign-in-code';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  LogoIcon,
+  Spinner,
+} from '@trycompai/design-system';
+import { CheckmarkFilled } from '@trycompai/design-system/icons';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
-type Status = 'redirecting' | 'success' | 'error';
+type Status = 'confirm' | 'redirecting' | 'success' | 'cancelled' | 'error';
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3333';
 
+const TITLES: Record<Status, string> = {
+  confirm: 'Sign in to the Comp AI agent?',
+  redirecting: 'Completing sign-in...',
+  success: 'Sign-in complete!',
+  cancelled: 'Sign-in cancelled',
+  error: 'Sign-in failed',
+};
+
+function parseFlow(searchParams: URLSearchParams) {
+  const state = searchParams.get('state');
+  const port = Number(searchParams.get('callback_port'));
+  if (!state || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return { state, port };
+}
+
+async function postToApi<T>({ path, body }: { path: string; body: object }): Promise<T> {
+  const response = await fetch(`${apiUrl}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || data.message || `Server returned ${response.status}`);
+  }
+  return response.json();
+}
+
+/**
+ * Hands a device-agent sign-in code to the agent's localhost callback server.
+ *
+ * Nothing is issued on page load: anyone can link here with a port of their
+ * choosing, and the code is a full login. The code is only minted after the
+ * user explicitly authorizes, and the API refuses to mint one without the
+ * consent token that step produces. The verification code shown here is also
+ * shown by the agent that started the sign-in, so the user can tell this page
+ * apart from a link someone sent them.
+ */
 export default function DeviceCallbackPage() {
   const searchParams = useSearchParams();
-  const [status, setStatus] = useState<Status>('redirecting');
-  const [errorMessage, setErrorMessage] = useState('');
+  const { data: session } = useSession();
+  const flow = parseFlow(searchParams);
+  const [signInCode, setSignInCode] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status>(flow ? 'confirm' : 'error');
+  const [errorMessage, setErrorMessage] = useState(
+    flow ? '' : 'Invalid sign-in link. Please try signing in again from the Comp AI agent.',
+  );
 
+  const flowState = flow?.state;
+  const flowPort = flow?.port;
   useEffect(() => {
-    const callbackPort = searchParams.get('callback_port');
-    const state = searchParams.get('state');
-
-    if (!callbackPort || !state) {
+    if (!flowState || !flowPort) return;
+    deviceSignInCode({ state: flowState, callbackPort: flowPort }).then(setSignInCode, (err) => {
+      console.error('Failed to derive the sign-in code:', err);
       setStatus('error');
-      setErrorMessage('Missing required parameters. Please try signing in again from the Comp AI agent.');
-      return;
-    }
+      setErrorMessage('Could not prepare sign-in. Please try again from the Comp AI agent.');
+    });
+  }, [flowState, flowPort]);
 
-    const port = Number.parseInt(callbackPort, 10);
-    if (Number.isNaN(port) || port < 1 || port > 65535) {
+  async function handleAuthorize() {
+    if (!flow) return;
+    setStatus('redirecting');
+    try {
+      const { consent_token } = await postToApi<{ consent_token: string }>({
+        path: '/v1/device-agent/auth-consent',
+        body: { callback_port: flow.port, state: flow.state },
+      });
+      const { code, state, callback_port } = await postToApi<{
+        code: string;
+        state: string;
+        callback_port: number;
+      }>({ path: '/v1/device-agent/auth-code', body: { consent_token } });
+
+      window.location.href = `http://localhost:${callback_port}/auth-callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`;
+      setStatus('success');
+    } catch (err) {
+      console.error('Device auth callback failed:', err);
       setStatus('error');
-      setErrorMessage('Invalid callback port. Please try signing in again from the Comp AI agent.');
-      return;
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Failed to complete sign-in. Please try again from the Comp AI agent.',
+      );
     }
+  }
 
-    async function exchangeAndRedirect() {
-      try {
-        // Generate an auth code by calling the NestJS API cross-origin
-        const response = await fetch(`${apiUrl}/v1/device-agent/auth-code`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ callback_port: port, state }),
-        });
-
-        if (!response.ok) {
-          const data = await response.json().catch(() => ({}));
-          throw new Error(data.error || data.message || `Server returned ${response.status}`);
-        }
-
-        const { code } = await response.json();
-
-        // Redirect to the device agent's localhost server
-        window.location.href = `http://localhost:${port}/auth-callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state!)}`;
-
-        setStatus('success');
-      } catch (err) {
-        console.error('Device auth callback failed:', err);
-        setStatus('error');
-        setErrorMessage(
-          err instanceof Error
-            ? err.message
-            : 'Failed to complete sign-in. Please try again from the Comp AI agent.',
-        );
-      }
-    }
-
-    exchangeAndRedirect();
-  }, [searchParams]);
+  // The agent waits on its localhost callback until told; without this it
+  // keeps its pending sign-in, and hides Sign In, until it times out.
+  function handleCancel() {
+    setStatus('cancelled');
+    if (!flow) return;
+    window.location.href = `http://localhost:${flow.port}/auth-callback?state=${encodeURIComponent(flow.state)}&error=cancelled`;
+  }
 
   return (
     <div className="flex min-h-dvh flex-col text-foreground">
       <main className="flex flex-1 items-center justify-center p-6">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center space-y-3 pt-10">
-            <Icons.Logo className="h-10 w-10 mx-auto" />
-            <CardTitle className="text-xl tracking-tight text-card-foreground">
-              {status === 'redirecting' && 'Completing sign-in...'}
-              {status === 'success' && 'Sign-in complete!'}
-              {status === 'error' && 'Sign-in failed'}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-center pb-10">
-            {status === 'redirecting' && (
-              <div className="flex flex-col items-center gap-3">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                <p className="text-sm text-muted-foreground">
-                  Redirecting to the Comp AI agent...
-                </p>
+        <div className="w-full max-w-md text-center">
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col items-center gap-3 pt-6">
+                <LogoIcon width={40} height={40} />
+                <CardTitle>{TITLES[status]}</CardTitle>
               </div>
-            )}
-            {status === 'success' && (
-              <div className="flex flex-col items-center gap-3">
-                <CheckCircle2 className="h-6 w-6 text-green-500" />
-                <p className="text-sm text-muted-foreground">
-                  You can close this tab and return to the Comp AI agent.
-                </p>
+            </CardHeader>
+            <CardContent>
+              <div className="pb-6">
+                {status === 'confirm' && (
+                  <div className="flex flex-col items-center gap-4">
+                    <p className="text-sm text-muted-foreground">
+                      An app on this computer, such as the Comp AI Device Agent, is asking to sign in
+                      {session?.user.email ? (
+                        <>
+                          {' '}
+                          as <span className="font-medium text-foreground">{session.user.email}</span>
+                        </>
+                      ) : null}
+                      . It will get full access to your account.
+                    </p>
+                    <div className="rounded-md border px-4 py-2 font-mono text-2xl font-semibold tracking-widest text-foreground">
+                      {signInCode ?? '\u00a0'}
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      {/* Not "only if it matches": agents released before the code existed show
+                          none, and those users would cancel a sign-in they started. */}
+                      If the app you started signing in from shows a code, check that it matches
+                      this one. If you didn&apos;t just start signing in, or someone sent you this
+                      link, cancel.
+                    </p>
+                    <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-center">
+                      <Button variant="outline" size="lg" onClick={handleCancel}>
+                        Cancel
+                      </Button>
+                      <Button size="lg" onClick={handleAuthorize} disabled={!signInCode}>
+                        Authorize
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {status === 'redirecting' && (
+                  <div className="flex flex-col items-center gap-3">
+                    <Spinner />
+                    <p className="text-sm text-muted-foreground">
+                      Redirecting to the Comp AI agent...
+                    </p>
+                  </div>
+                )}
+                {status === 'success' && (
+                  <div className="flex flex-col items-center gap-3">
+                    <CheckmarkFilled size={24} className="text-green-500" />
+                    <p className="text-sm text-muted-foreground">
+                      You can close this tab and return to the Comp AI agent.
+                    </p>
+                  </div>
+                )}
+                {status === 'cancelled' && (
+                  <p className="text-sm text-muted-foreground">
+                    Nothing was shared. You can close this tab.
+                  </p>
+                )}
+                {status === 'error' && <p className="text-sm text-destructive">{errorMessage}</p>}
               </div>
-            )}
-            {status === 'error' && (
-              <p className="text-sm text-destructive">
-                {errorMessage}
-              </p>
-            )}
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </div>
       </main>
     </div>
   );

@@ -132,4 +132,47 @@ describe('FindingNotifierService', () => {
 
     expect(novu.trigger).not.toHaveBeenCalled();
   });
+
+  it('selects owner/admin recipients only from active, non-deactivated members', async () => {
+    mockDb.organization.findUnique.mockResolvedValue({ name: 'Acme' });
+    const rows = [
+      {
+        role: 'admin',
+        deactivated: false,
+        isActive: false,
+        user: { id: 'usr_inactive', email: 'inactive@acme.com', name: 'Inactive' },
+      },
+      {
+        role: 'owner',
+        deactivated: false,
+        isActive: true,
+        user: { id: 'usr_owner', email: 'owner@acme.com', name: 'Owner' },
+      },
+    ];
+    mockDb.member.findMany.mockImplementation(
+      ({ where }: { where: { deactivated?: boolean; isActive?: boolean } }) =>
+        Promise.resolve(
+          rows.filter(
+            (r) =>
+              (where.deactivated === undefined || r.deactivated === where.deactivated) &&
+              (where.isActive === undefined || r.isActive === where.isActive),
+          ),
+        ),
+    );
+
+    await service.notifyFindingCreated({
+      organizationId: 'org_1',
+      finding: makeFinding({ area: 'compliance' }) as never,
+      actorUserId: 'usr_actor',
+      actorName: 'Actor',
+    });
+
+    expect(mockDb.member.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { organizationId: 'org_1', deactivated: false, isActive: true },
+      }),
+    );
+    expect(novu.trigger).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(novu.trigger.mock.calls)).not.toContain('usr_inactive');
+  });
 });

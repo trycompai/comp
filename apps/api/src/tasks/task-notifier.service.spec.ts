@@ -160,6 +160,11 @@ describe('TaskNotifierService', () => {
       expect(recipientEmails().sort()).toEqual(
         ['admin@acme.com', 'owner@acme.com'].sort(),
       );
+      expect(mockDb.member.findMany.mock.calls[0][0].where).toEqual({
+        organizationId: 'org_1',
+        deactivated: false,
+        isActive: true,
+      });
     });
 
     it('excludes the actor from the owner/admin fallback', async () => {
@@ -344,6 +349,7 @@ describe('TaskNotifierService', () => {
       expect(memberWhere()).toEqual({
         organizationId: 'org_1',
         deactivated: false,
+        isActive: true,
         ...CUSTOMER_PARTICIPANT_WHERE,
       });
     });
@@ -368,6 +374,7 @@ describe('TaskNotifierService', () => {
       expect(memberWhere()).toEqual({
         organizationId: 'org_1',
         deactivated: false,
+        isActive: true,
       });
     });
   });
@@ -393,6 +400,7 @@ describe('TaskNotifierService', () => {
       expect(memberWhere()).toEqual({
         organizationId: 'org_1',
         deactivated: false,
+        isActive: true,
         ...CUSTOMER_PARTICIPANT_WHERE,
       });
     });
@@ -410,6 +418,7 @@ describe('TaskNotifierService', () => {
       expect(memberWhere()).toEqual({
         organizationId: 'org_1',
         deactivated: false,
+        isActive: true,
       });
     });
   });

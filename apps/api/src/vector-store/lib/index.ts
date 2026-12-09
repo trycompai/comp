@@ -10,16 +10,22 @@ export {
   type SimilarContentResult,
 } from './core/find-similar';
 export {
+  EXTERNAL_SOURCE_TYPES,
+  type RetrievalAudience,
+  type RetrievalOptions,
+} from './core/source-audience';
+export {
   upsertEmbedding,
   batchUpsertEmbeddings,
   type EmbeddingMetadata,
   type SourceType,
 } from './core/upsert-embedding';
-export { deleteOrganizationEmbeddings } from './core/delete-embeddings';
 export {
-  findEmbeddingsForSource,
-  findAllOrganizationEmbeddings,
-} from './core/find-existing-embeddings';
+  deleteOrganizationEmbeddings,
+  deleteSourceEmbeddings,
+  deleteOrphanedOrganizationEmbeddings,
+} from './core/delete-embeddings';
+export { findAllOrganizationEmbeddings } from './core/find-existing-embeddings';
 export type { ExistingEmbedding } from './core/find-existing-embeddings';
 
 // Sync functionality

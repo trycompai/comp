@@ -107,6 +107,7 @@ async function resolveRecipients(params: {
       where: {
         organizationId,
         deactivated: false,
+        isActive: true,
       },
       select: {
         role: true,

@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ExecutionContext, CallHandler } from '@nestjs/common';
+import { Body, ExecutionContext, CallHandler } from '@nestjs/common';
+import { IsOptional, IsString } from 'class-validator';
 import { Reflector } from '@nestjs/core';
 import { of } from 'rxjs';
 
@@ -80,6 +81,22 @@ import { ActingUserResolver } from '../auth/acting-user.service';
 import { PERMISSIONS_KEY } from '../auth/permission.guard';
 import { AUDIT_READ_KEY, SKIP_AUDIT_LOG_KEY } from './skip-audit-log.decorator';
 
+class AssigneeTestDto {
+  @IsOptional()
+  @IsString()
+  assigneeId?: string;
+
+  @IsOptional()
+  @IsString()
+  frequency?: string;
+}
+
+class AssigneeTestController {
+  update(@Body() _body: AssigneeTestDto) {
+    return _body;
+  }
+}
+
 describe('AuditLogInterceptor', () => {
   let interceptor: AuditLogInterceptor;
   let reflector: Reflector;
@@ -95,6 +112,8 @@ describe('AuditLogInterceptor', () => {
       apiKeyCreatedByMemberId?: string | null;
       params?: Record<string, string>;
       body?: Record<string, unknown>;
+      controllerClass?: Function;
+      handlerName?: string;
     } = {},
   ): ExecutionContext => {
     return {
@@ -115,8 +134,11 @@ describe('AuditLogInterceptor', () => {
           headers: {},
         }),
       }),
-      getHandler: () => jest.fn(),
-      getClass: () => jest.fn(),
+      getHandler: () =>
+        overrides.controllerClass && overrides.handlerName
+          ? overrides.controllerClass.prototype[overrides.handlerName]
+          : jest.fn(),
+      getClass: () => overrides.controllerClass ?? jest.fn(),
     } as unknown as ExecutionContext;
   };
 
@@ -915,6 +937,8 @@ describe('AuditLogInterceptor', () => {
       url: '/v1/policies/pol_123',
       params: { id: 'pol_123' },
       body: { assigneeId: 'mem_new', frequency: 'monthly' },
+      controllerClass: AssigneeTestController,
+      handlerName: 'update',
     });
     const handler = createMockCallHandler();
 
@@ -961,6 +985,8 @@ describe('AuditLogInterceptor', () => {
       url: '/v1/policies/pol_123',
       params: { id: 'pol_123' },
       body: { assigneeId: 'mem_new' },
+      controllerClass: AssigneeTestController,
+      handlerName: 'update',
     });
     const handler = createMockCallHandler();
 
@@ -1102,7 +1128,7 @@ describe('AuditLogInterceptor', () => {
     const context = createMockExecutionContext({
       method: 'DELETE',
       url: '/v1/policies/pol_123/controls/ctrl_2',
-      params: { id: 'pol_123' },
+      params: { id: 'pol_123', controlId: 'ctrl_2' },
     });
     const handler = createMockCallHandler();
 
@@ -1149,7 +1175,7 @@ describe('AuditLogInterceptor', () => {
     const context = createMockExecutionContext({
       method: 'DELETE',
       url: '/v1/policies/pol_123/controls/ctrl_1',
-      params: { id: 'pol_123' },
+      params: { id: 'pol_123', controlId: 'ctrl_1' },
     });
     const handler = createMockCallHandler();
 

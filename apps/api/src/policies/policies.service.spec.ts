@@ -1679,6 +1679,7 @@ describe('PoliciesService', () => {
         currentVersionId: null,
       });
       db.policy.update.mockResolvedValue({});
+      db.$transaction.mockImplementation((ops: unknown[]) => Promise.all(ops));
 
       const result = await service.confirmPolicyPdfUploaded(policyId, orgId, {
         s3Key: validKey,

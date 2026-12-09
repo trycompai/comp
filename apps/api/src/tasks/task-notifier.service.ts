@@ -47,7 +47,7 @@ export class TaskNotifierService {
     actorUserId: string | undefined,
   ): Promise<StatusRecipient[]> {
     const members = await db.member.findMany({
-      where: { organizationId, deactivated: false },
+      where: { organizationId, deactivated: false, isActive: true },
       select: {
         role: true,
         user: { select: { id: true, name: true, email: true } },
@@ -1114,6 +1114,7 @@ export class TaskNotifierService {
           where: {
             organizationId,
             deactivated: false,
+            isActive: true,
             ...participantWhere,
           },
           select: {
@@ -1323,6 +1324,7 @@ export class TaskNotifierService {
           where: {
             organizationId,
             deactivated: false,
+            isActive: true,
             ...participantWhere,
           },
           select: {

@@ -25,6 +25,7 @@ declare global {
       getAuthStatus: () => Promise<{
         isAuthenticated: boolean;
         organizations: Array<{ organizationName: string }>;
+        pendingSignInCode: string | null;
       }>;
       login: () => Promise<boolean>;
       logout: () => Promise<void>;
@@ -39,6 +40,7 @@ declare global {
       getRemediationInfo: () => Promise<RemediationInfo[]>;
       remediateCheck: (checkType: DeviceCheckType) => Promise<RemediationResult>;
       onAuthStateChanged: (callback: (isAuthenticated: boolean) => void) => () => void;
+      onSignInCodeChanged: (callback: (code: string | null) => void) => () => void;
       onCheckResultsUpdated: (
         callback: (data: { results: CheckResult[]; isCompliant: boolean }) => void,
       ) => () => void;
@@ -206,6 +208,8 @@ function CheckCard({
 
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  // The pending browser sign-in's verification code: the portal shows the same one.
+  const [signInCode, setSignInCode] = useState<string | null>(null);
   const [checkResults, setCheckResults] = useState<CheckResult[]>([]);
   const [isCompliant, setIsCompliant] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -234,6 +238,7 @@ export default function App() {
         window.compAgent.getAppVersion().then(setAppVersion).catch(() => {});
         const authStatus = await window.compAgent.getAuthStatus();
         setIsAuthenticated(authStatus.isAuthenticated);
+        setSignInCode(authStatus.pendingSignInCode);
         if (authStatus.isAuthenticated) {
           const [results] = await Promise.all([
             window.compAgent.getCheckResults(),
@@ -266,8 +271,10 @@ export default function App() {
       setCheckResults(data.results as CheckResult[]);
       setIsCompliant(data.isCompliant);
     });
+    const removeSignInCodeListener = window.compAgent.onSignInCodeChanged(setSignInCode);
     return () => {
       removeAuthListener();
+      removeSignInCodeListener();
       removeCheckListener();
     };
   }, [loadRemediationInfo]);
@@ -310,7 +317,9 @@ export default function App() {
     }
   }, [checkResults, remediationInfoMap]);
 
-  if (isLoading) {
+  // A sign-in started from this window keeps it loading until it ends, but the
+  // code has to stay visible while the user compares it with the portal's.
+  if (isLoading && !signInCode) {
     return (
       <div className="flex h-screen items-center justify-center p-6">
         <Stack gap="3" align="center">
@@ -331,14 +340,23 @@ export default function App() {
           <Stack gap="2" align="center">
             <Heading level="3">Comp AI Device Agent</Heading>
             <Text size="sm" variant="muted">
-              Sign in to your Comp AI portal to begin device compliance monitoring.
+              {signInCode
+                ? 'Finish signing in in your browser. Authorize only if the page shows this code:'
+                : 'Sign in to your Comp AI portal to begin device compliance monitoring.'}
             </Text>
           </Stack>
-          <div className="w-full">
-            <Button width="full" onClick={handleLogin}>
-              Sign In
-            </Button>
-          </div>
+          {signInCode && (
+            <div className="rounded-md border px-4 py-2 font-mono text-2xl font-semibold tracking-widest">
+              {signInCode}
+            </div>
+          )}
+          {!signInCode && (
+            <div className="w-full">
+              <Button width="full" onClick={handleLogin}>
+                Sign In
+              </Button>
+            </div>
+          )}
         </Stack>
         <div className="mt-auto pt-8">
           <Text size="xs" variant="muted">

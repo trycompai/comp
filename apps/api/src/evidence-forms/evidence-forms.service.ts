@@ -24,6 +24,7 @@ import { getCsvFieldValue, toCsvRow } from './evidence-forms-csv';
 import { checkAutoCompletePhases } from '../frameworks/frameworks-timeline.helper';
 import { TimelinesService } from '../timelines/timelines.service';
 import { EvidenceFormsNotifierService } from './evidence-forms-notifier.service';
+import { assertAllowedEvidenceUpload } from './evidence-upload-file-type';
 
 const listQuerySchema = z.object({
   search: z.string().trim().optional(),
@@ -631,6 +632,12 @@ export class EvidenceFormsService {
       );
     }
 
+    assertAllowedEvidenceUpload({
+      fileName: parsed.data.fileName,
+      fileType: parsed.data.fileType,
+      fileBuffer,
+    });
+
     const fileKey = await this.attachmentsService.uploadToS3(
       fileBuffer,
       parsed.data.fileName,
@@ -680,6 +687,12 @@ export class EvidenceFormsService {
         `File exceeds the ${MAX_UPLOAD_FILE_SIZE_BYTES / (1024 * 1024)}MB limit`,
       );
     }
+
+    assertAllowedEvidenceUpload({
+      fileName: parsed.data.fileName,
+      fileType: parsed.data.fileType,
+      fileBuffer,
+    });
 
     const fileKey = await this.attachmentsService.uploadToS3(
       fileBuffer,

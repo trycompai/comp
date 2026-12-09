@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { db, Prisma } from '@db';
 import { getManifest, runAllChecks } from '@trycompai/integration-platform';
-import { runs, tasks } from '@trigger.dev/sdk';
+import { NotFoundError, runs, tasks } from '@trigger.dev/sdk';
 import { CredentialVaultService } from '../integration-platform/services/credential-vault.service';
 import { OAuthCredentialsService } from '../integration-platform/services/oauth-credentials.service';
 import { GCPSecurityService } from './providers/gcp-security.service';
@@ -62,6 +62,12 @@ export type ResolveAwsSessionResult =
 export class ConnectionNotFoundError extends Error {
   constructor() {
     super('Connection not found');
+  }
+}
+
+export class RunNotFoundError extends Error {
+  constructor() {
+    super('Run not found');
   }
 }
 
@@ -319,6 +325,7 @@ export class CloudSecurityService {
             variables,
             enabledServices,
             awsScanMode,
+            connection.organizationId,
           );
           break;
         }
@@ -644,6 +651,7 @@ export class CloudSecurityService {
       const session = await this.awsService.resolveRoleSession(
         decrypted,
         variables,
+        connection.organizationId,
       );
       return { ok: true, session };
     } catch (error) {
@@ -705,6 +713,7 @@ export class CloudSecurityService {
       detected = await this.awsService.detectActiveServices(
         decrypted,
         variables,
+        connection.organizationId,
       );
     } else {
       // Azure and others: services are auto-detected from scan findings, not a separate API
@@ -808,12 +817,17 @@ export class CloudSecurityService {
       throw new Error('Connection not found or inactive');
     }
 
-    const handle = await tasks.trigger('run-cloud-security-scan', {
-      connectionId,
-      organizationId,
-      providerSlug: 'platform',
-      connectionName: connectionId,
-    });
+    const handle = await tasks.trigger(
+      'run-cloud-security-scan',
+      {
+        connectionId,
+        organizationId,
+        providerSlug: 'platform',
+        connectionName: connectionId,
+      },
+      // Tag at trigger time so getRunStatus can verify ownership of queued runs.
+      { tags: [`org:${organizationId}`] },
+    );
 
     this.logger.log(`Triggered cloud security scan task`, {
       connectionId,
@@ -841,7 +855,23 @@ export class CloudSecurityService {
       throw new ConnectionNotFoundError();
     }
 
-    const run = await runs.retrieve(runId);
+    // The Trigger.dev secret key can read every tenant's runs, so only return
+    // a run that is provably this connection's cloud scan in this org.
+    const run = await runs.retrieve(runId).catch((error: unknown) => {
+      if (error instanceof NotFoundError) throw new RunNotFoundError();
+      throw error;
+    });
+    const payload = run.payload as
+      | { connectionId?: unknown; organizationId?: unknown }
+      | undefined;
+    if (
+      run.taskIdentifier !== 'run-cloud-security-scan' ||
+      !run.tags.includes(`org:${organizationId}`) ||
+      payload?.connectionId !== connectionId ||
+      payload?.organizationId !== organizationId
+    ) {
+      throw new RunNotFoundError();
+    }
 
     return {
       completed: run.isCompleted,

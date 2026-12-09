@@ -14,6 +14,7 @@ import {
 import { ApiTags, ApiSecurity, ApiOperation } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { randomBytes, createHash } from 'crypto';
+import { db } from '@db';
 import { auth } from '../../auth/auth.server';
 import { HybridAuthGuard } from '../../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../../auth/permission.guard';
@@ -28,6 +29,7 @@ import { ConnectionService } from '../services/connection.service';
 import { OAuthCredentialsService } from '../services/oauth-credentials.service';
 import { AutoCheckRunnerService } from '../services/auto-check-runner.service';
 import { getManifest, type OAuthConfig } from '@trycompai/integration-platform';
+import { getSafeOAuthReturnUrl } from './oauth-return-url';
 
 interface StartOAuthDto {
   providerSlug: string;
@@ -561,17 +563,24 @@ export class OAuthController {
       };
     }
 
-    const sessionData = session.session as Record<string, unknown> | undefined;
-    const activeOrgRaw = sessionData?.activeOrganizationId;
-    const activeOrganizationId =
-      typeof activeOrgRaw === 'string' ? activeOrgRaw : undefined;
-    if (
-      activeOrganizationId &&
-      activeOrganizationId !== oauthState.organizationId
-    ) {
+    // The state binds the organization the flow was started for (the page
+    // organization, which can differ from the session's active one when
+    // another tab switched it). Require that the user is still an active
+    // member there.
+    const member = await db.member.findFirst({
+      where: {
+        userId: sessionUserId,
+        organizationId: oauthState.organizationId,
+        isActive: true,
+        deactivated: false,
+      },
+      select: { id: true },
+    });
+    if (!member) {
       return {
         reason: 'organization_mismatch',
-        message: 'OAuth flow organization does not match the active session.',
+        message:
+          'You are no longer an active member of the organization this OAuth flow was started for.',
       };
     }
 
@@ -727,12 +736,16 @@ export class OAuthController {
     params: Record<string, string>,
     organizationId?: string,
   ): string {
-    // Use provided URL or build default with org ID
+    const appUrl = process.env.APP_URL || 'http://localhost:3000';
+    // The stored return URL comes from the caller; follow it only on the app origin.
+    const safeBaseUrl = baseUrl
+      ? getSafeOAuthReturnUrl({ candidate: baseUrl, appUrl })
+      : null;
     let targetUrl: string;
-    if (baseUrl) {
-      targetUrl = baseUrl;
+    if (safeBaseUrl) {
+      targetUrl = safeBaseUrl;
     } else {
-      targetUrl = `${process.env.APP_URL || 'http://localhost:3000'}`;
+      targetUrl = appUrl;
       if (organizationId) {
         targetUrl += `/${organizationId}/integrations`;
       } else {

@@ -47,7 +47,11 @@ function parseInsertAnswer(answer: unknown): InsertAnswerRequest[] {
     typeof answer.fieldId === 'string' &&
     typeof answer.answer === 'string'
   ) {
-    return [{ fieldId: answer.fieldId, answer: answer.answer }];
+    return [{
+      fieldId: answer.fieldId,
+      answer: answer.answer,
+      ...(typeof answer.question === 'string' ? { question: answer.question } : {}),
+    }];
   }
   return [];
 }

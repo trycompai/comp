@@ -521,6 +521,7 @@ describe('TrustAccessService signNda NDA copy', () => {
       signTokenExpiresAt: new Date(Date.now() + 86_400_000),
       grant: null,
       accessRequest: {
+        email: 'chang.liu@client.com',
         requestedDurationDays: 30,
         organization: { name: 'Acme Security' },
       },

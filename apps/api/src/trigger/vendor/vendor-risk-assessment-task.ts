@@ -880,7 +880,8 @@ export const vendorRiskAssessmentTask: Task<
                 await db.globalVendors.update({
                   where: { website: gv.website },
                   data: {
-                    company_name: payload.vendorName,
+                    // No company_name: the tenant's vendor name must never
+                    // rename a shared catalogue row.
                     riskAssessmentData: data,
                     riskAssessmentVersion: computedNext,
                     riskAssessmentUpdatedAt: now,
@@ -898,12 +899,13 @@ export const vendorRiskAssessmentTask: Task<
               create: {
                 website: normalizedWebsite,
                 company_name: payload.vendorName,
+                // The name and website come from a tenant's vendor.
+                tenantSubmitted: true,
                 riskAssessmentData: data,
                 riskAssessmentVersion: computedNext,
                 riskAssessmentUpdatedAt: now,
               },
               update: {
-                company_name: payload.vendorName,
                 riskAssessmentData: data,
                 riskAssessmentVersion: computedNext,
                 riskAssessmentUpdatedAt: now,

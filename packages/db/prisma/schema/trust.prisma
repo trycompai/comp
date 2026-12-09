@@ -4,6 +4,10 @@ model Trust {
   friendlyUrl        String?      @unique
   domain             String?
   domainVerified     Boolean      @default(false)
+  /// True when this organization added `domain` to the shared trust-portal
+  /// provider project, or proved DNS control of it. Only a claimed domain may
+  /// be removed from the provider when the organization replaces it.
+  domainClaimed      Boolean      @default(false)
   isVercelDomain     Boolean      @default(false)
   vercelVerification String?
   status             TrustStatus  @default(published)

@@ -19,7 +19,7 @@ import {
   organization,
 } from 'better-auth/plugins';
 import { ac, allRoles } from '@trycompai/auth';
-import { createAuthMiddleware } from 'better-auth/api';
+import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { Redis } from '@upstash/redis';
 import {
   assertAuthRequestAllowed,
@@ -27,8 +27,10 @@ import {
 } from './auth-request-policy';
 import { TRUSTED_LINKING_PROVIDERS } from './account-linking-policy';
 import { mcpOAuthBeforeHook } from './mcp-oauth-hooks';
+import { revokeMcpOAuthAfterBan } from './mcp-oauth-ban-revocation';
 import { buildMcpOAuthPlugins } from './mcp-oauth-plugin';
 import { assertMembershipRouteAllowed } from './membership-route-policy';
+import { enforceOrganizationLogoPolicy } from './organization-logo-route-policy';
 import {
   assertMemberReadForRosterRoute,
   redactRosterFromFullOrganization,
@@ -389,6 +391,15 @@ export const auth = betterAuth({
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       assertMembershipRouteAllowed(ctx.path);
+      await enforceOrganizationLogoPolicy({
+        path: ctx.path,
+        body: ctx.body,
+        getActiveOrganizationId: async () => {
+          const active = (await getSessionFromCtx(ctx))?.session
+            .activeOrganizationId;
+          return typeof active === 'string' ? active : null;
+        },
+      });
       assertAuthRequestAllowed({ path: ctx.path, body: ctx.body });
       await assertEmailChangeLinkOwner(ctx);
       await adoptLegacyMagicLink(ctx);
@@ -402,6 +413,8 @@ export const auth = betterAuth({
       if (redactedOrganization) return ctx.json(redactedOrganization);
 
       if (!ctx.path.startsWith('/admin/')) return;
+
+      await revokeMcpOAuthAfterBan(ctx);
 
       const session = ctx.context?.session;
       const userId = session?.user?.id;

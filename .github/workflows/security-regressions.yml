@@ -79,19 +79,90 @@ jobs:
           src/auth/api-key.service.spec.ts
           src/people
           src/tasks/automations
+          src/audit/audit-log.query.spec.ts
+          src/audit/audit-log.redaction.spec.ts
+          src/audit/audit-log.controller.spec.ts
+          src/device-agent
+          src/policies/policy-read-access.spec.ts
+          src/policies/published-policy-pdf.spec.ts
           src/trust-portal
           src/email/trigger-email.spec.ts
           src/trigger/trust-portal/process-access-submission.spec.ts
           src/cloud-security/remediation-batch.service.spec.ts
           src/cloud-security/remediation-batch.races.spec.ts
           src/cloud-security/remediation-batch.controller.spec.ts
+          src/cloud-security/cloud-security.service.run-status.spec.ts
+          src/cloud-security/iam-permission-script.spec.ts
+          src/cloud-security/remediation.service.spec.ts
+          src/cloud-security/ai-remediation.service.spec.ts
+          src/cloud-security/azure-command-policy.spec.ts
+          src/cloud-security/azure-command-executor.spec.ts
+          src/cloud-security/azure-remediation.service.spec.ts
+          src/cloud-security/azure-remediation-context.spec.ts
+          src/cloud-security/remediation-plan-approval.spec.ts
+          src/integration-platform/controllers/oauth-return-url.spec.ts
+          src/integration-platform/controllers/oauth.controller.spec.ts
+          src/integration-platform/controllers/connections.controller.spec.ts
+          src/integration-platform/utils/aws-external-id.spec.ts
+          src/integration-platform/services/connection-check-runner.service.spec.ts
+          src/cloud-security/providers/aws-security.service.external-id.spec.ts
+          src/attachments/attachments.service.spec.ts
+          src/lib/fleet.service.spec.ts
+          src/vendors/vendors.service.search.spec.ts
           src/vector-store/lib/core/find-similar.spec.ts
           src/trigger/vector-store/helpers/extract-content-from-file.spec.ts
           src/questionnaire/questionnaire.service.spec.ts
-          src/questionnaire/questionnaire.controller.spec.ts --runInBand
+          src/comments
+          src/tasks/task-approver.spec.ts
+          src/attachments/attachment-scope.spec.ts
+          src/policies/policies-member-scope.spec.ts
+          src/policies/policy-control-links.spec.ts
+          src/policies/policy-pdf-pointer.spec.ts
+          src/policies/policy-pdf-upload-pointer.spec.ts
+          src/policies/policy-pdf-publish-flow.spec.ts
+          src/controls/control-policy-scope.spec.ts
+          src/task-management/task-management.service.org-scope.spec.ts
+          src/task-management/task-item-mention-notifier.org-scope.spec.ts
+          src/device-agent/device-agent-bound-org.spec.ts
+          src/admin-organizations/purge-organization-external.service.spec.ts
+          src/auth/organization-logo-route-policy.spec.ts
+          src/questionnaire/utils/export-generator-csv.spec.ts
+          src/assistant-chat/refuse-remote-downloads.spec.ts
+          src/vector-store/lib/core/delete-embeddings.spec.ts
+          src/vector-store/lib/core/find-similar-live-sources.spec.ts
+          src/auth/hybrid-auth-request-org.spec.ts
+          src/integration-platform/controllers/oauth.controller.spec.ts
+          src/integration-platform/utils/assert-check-mapped-to-task.spec.ts
+          src/integration-platform/services/task-integration-checks.service.spec.ts
+          src/vector-store/lib/core/find-similar-audience.spec.ts
+          src/email
+          src/questionnaire/questionnaire.controller.spec.ts
+          src/auth/hybrid-auth.banned-and-skip-org.spec.ts
+          src/auth/mcp-oauth-ban-revocation.spec.ts
+          src/frameworks/custom-framework-access.spec.ts
+          src/frameworks/frameworks.controller.spec.ts
+          src/audit/audit-log.hardening.spec.ts
+          src/audit/audit-log.route-body-keys.spec.ts
+          src/audit/audit-log.interceptor.spec.ts
+          src/policies/policies.controller.spec.ts
+          src/utils/email-match.spec.ts
+          src/admin-organizations/purge-organization.service.spec.ts
+          src/integration-platform/interceptors/platform-audit-log.interceptor.spec.ts
+          src/cloud-security/providers/azure/azure-arm-url.spec.ts
+          src/cloud-security/providers/azure-security.service.spec.ts
+          src/findings/finding-notifier.service.spec.ts
+          src/tasks/task-notifier.service.spec.ts
+          src/task-management/task-item-mention-notifier.service.spec.ts
+          src/notifications/check-unsubscribe.spec.ts
+          src/trigger/integration-platform/run-org-integration-checks.spec.ts
+          src/admin-feature-flags
+          src/notifications/novu-subscriber.spec.ts --runInBand
       - name: Apply every migration to an empty database
         working-directory: packages/db
         run: bunx prisma migrate deploy
+      - name: AWS External ID binding regressions
+        working-directory: packages/integration-platform
+        run: bun test src/manifests/aws/checks/__tests__/aws-external-id-binding.test.ts
       - name: Deleting a member keeps its audit evidence
         working-directory: packages/db
         run: bun test src/member-delete-keeps-audit-evidence.test.ts
@@ -109,6 +180,9 @@ jobs:
           src/trigger/tasks/cloud-security/remediate-batch-helpers.test.ts
           'src/app/(app)/[orgId]/tasks/[taskId]/automation/[automationId]/actions'
           'src/app/(app)/[orgId]/tasks/[taskId]/automation/[automationId]/hooks'
+          'src/app/(app)/[orgId]/tasks/[taskId]/automation/[automationId]/lib/use-can-execute-automation.test.tsx'
+          'src/app/(app)/onboarding/actions/cancel-onboarding.test.ts'
+          'src/app/api/policies/[policyId]/chat/route.test.ts'
           src/actions/trigger/heal-access-token.test.ts
           src/utils/auth.permissions.test.ts
           'src/app/(public)/oauth/consent'
@@ -117,26 +191,76 @@ jobs:
           src/utils/oauth-query.signature.test.ts
           src/utils/oauth-query.magic-link.test.ts
           src/components/sign-in-oauth-resume.test.tsx
+          src/lib/fleet-label-hosts.test.ts
+          'src/app/api/vendors/[vendorId]/research/route.test.ts'
+          'src/app/(app)/[orgId]/cloud-tests/components/iam-actions.test.ts'
+          'src/app/api/policies/[policyId]/chat/refuse-remote-downloads.test.ts'
+          src/app/unsubscribe/page.test.tsx
+          src/lib/unsubscribe.test.ts
+          src/lib/logo-key.test.ts
+          'src/app/(app)/setup/actions/setup-session-actions.test.ts'
+          src/lib/api-organization-context.test.ts
+          src/proxy.test.ts
+          'src/app/(app)/[orgId]/overview/components/overview-quick-actions.test.tsx'
           src/lib/permissions.server.test.ts
           src/app/api/cloud-tests/legacy-scan/route.test.ts
           src/actions/organization/accept-invitation.test.ts
           'src/app/(app)/invite/[code]/page.test.tsx'
           'src/app/(app)/[orgId]/page-route-guards.test.tsx'
+          src/trigger/tasks/task/scheduled-notification-recipients.test.ts
+          'src/app/(app)/[orgId]/people/all/components/invite-batches.test.ts'
+          'src/app/api/policies/[policyId]/edit-section/route.test.ts'
+          src/app/api/integrations/relevant-tasks/route.test.ts
+          src/lib/ai-rate-limit.test.ts
+          'src/app/(app)/[orgId]/policies/[policyId]/editor/tools/policy-tools.test.ts'
+          src/components/ai-elements/message.test.tsx
+          src/app/posthog.test.ts
+          src/components/notifications/notification-bell.test.tsx
+          src/instrumentation-client.test.ts
+          'src/app/(app)/[orgId]/settings/api-keys/components/table/CreateApiKeySheet.test.tsx'
+          'src/app/(app)/[orgId]/settings/secrets/components/table/SecretsTable.test.tsx'
+      - name: Integration check outbound destination regressions
+        working-directory: packages/integration-platform
+        run: bun test src/runtime/__tests__/outbound-policy.test.ts src/runtime/__tests__/allowed-private-networks.test.ts src/runtime/__tests__/check-context.test.ts
+      - name: Editor attachment preview regressions
+        working-directory: packages/ui
+        run: >-
+          bunx vitest run
+          src/components/editor/extensions/file-attachment-view.test.tsx
+          src/components/editor/utils/safe-attachment-url.test.ts
       - name: Portal policy regressions
         working-directory: apps/portal
         run: >-
           bunx vitest run
           'src/app/(app)/(home)/[orgId]/policy/[policyId]/page.test.tsx'
           src/app/api/portal/policy-access.test.ts
+          'src/app/(app)/(home)/[orgId]/documents/[formType]/page.test.tsx'
           src/lib/portal-policy-security.test.ts
+          src/utils/fleet-label-hosts.test.ts
           src/app/api/download-agent/utils.test.ts
           src/app/api/portal/complete-training/route.test.ts
+          'src/app/(public)/auth/device-callback/page.test.tsx'
+          src/app/lib/device-sign-in-code.test.ts
+      - name: Device agent sign-in regressions
+        working-directory: packages/device-agent
+        run: bunx vitest run src/main/sign-in-code.spec.ts src/main/auth-callback.spec.ts && bun run typecheck
       - name: Unsubscribe signing regressions
         working-directory: packages/email
-        run: bunx vitest run lib/unsubscribe.test.ts
+        run: bunx vitest run lib/unsubscribe.test.ts lib/check-unsubscribe.test.ts
       - name: Device agent reporting consent regressions
         working-directory: packages/device-agent
         run: bunx vitest run src/main/auth.spec.ts src/main/store.spec.ts
+      - name: Device agent packaging hardening regressions
+        working-directory: packages/device-agent
+        run: bunx vitest run src/packaging-hardening.spec.ts
+      - name: Questionnaire extension decision and insert scope regressions
+        working-directory: apps/browser-extension/security-questionnaire-ext
+        run: >-
+          bunx vitest run --environment jsdom
+          src/lib/background/insert-scope.test.ts
+          src/lib/background/handlers-sender.test.ts
+          src/lib/dom/visible-decision.test.ts
+          src/lib/dom/attribute-lookup.test.ts
       - name: Install standalone MCP dependencies
         working-directory: apps/mcp-server
         run: |

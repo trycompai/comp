@@ -30,6 +30,8 @@ services:
       target: app
       args:
         NEXT_PUBLIC_BETTER_AUTH_URL: ${BETTER_AUTH_URL}
+      secrets:
+        - app_env
     ports:
       - '3000:3000'
     env_file:
@@ -49,6 +51,8 @@ services:
       target: portal
       args:
         NEXT_PUBLIC_BETTER_AUTH_URL: ${BETTER_AUTH_URL_PORTAL}
+      secrets:
+        - portal_env
     ports:
       - '3002:3000'
     env_file:
@@ -58,5 +62,11 @@ services:
       test: ['CMD-SHELL', 'curl -f http://localhost:3000/ || exit 1']
       interval: 30s
       timeout: 10s
-      retries: 3
     logging: *default-logging
+
+# Build-time only: the Dockerfile reads the NEXT_PUBLIC_* lines of these files.
+secrets:
+  app_env:
+    file: apps/app/.env
+  portal_env:
+    file: apps/portal/.env

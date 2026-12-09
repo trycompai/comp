@@ -12,6 +12,7 @@ import { db, Role } from '@db';
 import { APP_AWS_ORG_ASSETS_BUCKET, s3Client, getSignedUrl } from '../app/s3';
 import type { UpdateOrganizationDto } from './dto/update-organization.dto';
 import type { TransferOwnershipResponseDto } from './dto/transfer-ownership.dto';
+import { isOwnLogoKey } from './logo-key';
 
 @Injectable()
 export class OrganizationService {
@@ -92,7 +93,10 @@ export class OrganizationService {
       // prefix. Reject anything that doesn't match rather than let a caller
       // point at another tenant's asset in the shared bucket. Empty/null is
       // allowed — that's how a logo gets cleared.
-      if (updateData.logo && !updateData.logo.startsWith(`${id}/`)) {
+      if (
+        updateData.logo &&
+        !isOwnLogoKey({ organizationId: id, key: updateData.logo })
+      ) {
         throw new BadRequestException(
           'Logo must be a key scoped to this organization',
         );
@@ -107,7 +111,6 @@ export class OrganizationService {
         metadata: updateData.metadata,
         website: updateData.website,
         onboardingCompleted: updateData.onboardingCompleted,
-        fleetDmLabelId: updateData.fleetDmLabelId,
         isFleetSetupCompleted: updateData.isFleetSetupCompleted,
         primaryColor: updateData.primaryColor,
         advancedModeEnabled: updateData.advancedModeEnabled,
@@ -476,7 +479,7 @@ export class OrganizationService {
     // The org-assets bucket also holds trust documents and other tenants'
     // logos, all keyed by organizationId. Only presign a key that is
     // actually scoped to the caller's organization.
-    if (!logoKey.startsWith(`${organizationId}/`)) {
+    if (!isOwnLogoKey({ organizationId, key: logoKey })) {
       return null;
     }
 

@@ -195,21 +195,22 @@ export function UnifiedWorkflowCard({
             </div>
             <span className="text-sm text-blue-500">Building integration</span>
           </div>
-        ) : (
+        ) : onTest ? (
+          // No handler means the member may not run the automation.
           <button
             type="button"
             disabled={isTesting}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              onTest?.();
+              onTest();
             }}
             className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground font-medium hover:bg-primary/90 transition-colors animate-in fade-in duration-500 pointer-events-auto"
           >
             {isTesting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
             {isTesting ? 'Testing...' : 'Test Integration'}
           </button>
-        )}
+        ) : null}
       </div>
     </Card>
   );

@@ -4,6 +4,7 @@ import { Button } from '@trycompai/ui/button';
 import { Check, Copy, ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { filterValidIamActions } from './iam-actions';
 
 interface PermissionErrorPanelProps {
   error: string;
@@ -58,10 +59,11 @@ function detectServiceLinkedRole(error: string): { service: string; command: str
 }
 
 function buildAwsFixScript(actions: string[]): string | null {
-  if (actions.length === 0) return null;
+  const validActions = filterValidIamActions(actions);
+  if (validActions.length === 0) return null;
   const policy = JSON.stringify({
     Version: '2012-10-17',
-    Statement: [{ Effect: 'Allow', Action: actions, Resource: '*' }],
+    Statement: [{ Effect: 'Allow', Action: validActions, Resource: '*' }],
   });
   return `aws iam put-role-policy --role-name CompAI-Remediator --policy-name CompAI-AutoFix --policy-document '${policy}'`;
 }

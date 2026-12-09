@@ -74,9 +74,10 @@ export class CreateCommentDto {
 
   @ApiProperty({
     description:
-      'User ID of the comment author (required for API key auth, ignored for JWT auth)',
+      'Deprecated and ignored: the author is resolved from the credential (the signed-in user, or for an API key the member who created it, else the organization owner).',
     example: 'usr_abc123def456',
     required: false,
+    deprecated: true,
   })
   @IsOptional()
   @IsString()

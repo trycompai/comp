@@ -35,6 +35,7 @@ export const policySchedule = schedules.task({
             members: {
               where: {
                 deactivated: false,
+                isActive: true,
               },
               select: {
                 user: {

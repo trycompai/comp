@@ -1,0 +1,129 @@
+import type { AzureApiStep } from './azure-ai-remediation.prompt';
+import {
+  asyncPollUrlProblem,
+  executeAzurePlanSteps,
+} from './azure-command-executor';
+import { azureCreatedResourceUrls } from './http-rollback-guard';
+
+const SUB = '11111111-1111-1111-1111-111111111111';
+const scope = { subscriptionIds: new Set([SUB]) };
+const RG_URL = `https://management.azure.com/subscriptions/${SUB}/resourcegroups/compai-security?api-version=2021-04-01`;
+const POLL = 'https://management.azure.com/operations/op-1?api-version=2021-04-01';
+
+const createRg: AzureApiStep = {
+  method: 'PUT',
+  url: RG_URL,
+  body: { location: 'eastus' },
+  purpose: 'Create the compai-security resource group',
+};
+
+const json = (status: number, body: unknown, headers?: Record<string, string>) =>
+  new Response(status === 204 ? null : JSON.stringify(body), {
+    status,
+    headers,
+  });
+
+describe('executeAzurePlanSteps', () => {
+  let fetchMock: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest
+      .spyOn(global, 'setTimeout')
+      .mockImplementation(((fn: () => void) => {
+        fn();
+        return 0;
+      }) as unknown as typeof setTimeout);
+    fetchMock = jest.spyOn(global, 'fetch');
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  /** GET preflight → 404, PUT → 202 with `pollUrl`, poll → `pollAnswer`. */
+  function mockAsyncCreate(pollUrl: string, pollAnswer?: Response) {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === pollUrl) return pollAnswer ?? json(200, { status: 'Succeeded' });
+      if (init?.method === 'GET') return json(404, { error: 'NotFound' });
+      return json(202, null, { 'Azure-AsyncOperation': pollUrl });
+    });
+  }
+
+  it('keeps rollback for a resource it created through the async (202) path', async () => {
+    mockAsyncCreate(POLL);
+
+    const result = await executeAzurePlanSteps({
+      steps: [createRg],
+      accessToken: 'token',
+      phase: 'fix',
+      scope,
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.results[0]).toMatchObject({ success: true, created: true });
+    expect(result.createdResources).toHaveLength(1);
+    expect(azureCreatedResourceUrls(result.results)).toEqual([
+      RG_URL.split('?')[0],
+    ]);
+  });
+
+  it('does not count a PUT on a resource that already existed as created', async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === POLL) return json(200, { status: 'Succeeded' });
+      if (init?.method === 'GET') return json(200, { name: 'compai-security' });
+      return json(202, null, { 'Azure-AsyncOperation': POLL });
+    });
+
+    const result = await executeAzurePlanSteps({
+      steps: [createRg],
+      accessToken: 'token',
+      phase: 'fix',
+      scope,
+    });
+
+    expect(result.results[0].success).toBe(true);
+    expect(result.results[0].created).toBeUndefined();
+    expect(result.createdResources).toEqual([]);
+    expect(azureCreatedResourceUrls(result.results)).toEqual([]);
+  });
+
+  it.each([
+    'https://graph.microsoft.com/v1.0/operations/op-1',
+    'https://attacker.example/op',
+    'http://management.azure.com/operations/op-1',
+    'https://management.azure.com:8443/operations/op-1',
+  ])('does not poll (or send the token to) %s', async (pollUrl) => {
+    mockAsyncCreate(pollUrl);
+
+    const result = await executeAzurePlanSteps({
+      steps: [createRg],
+      accessToken: 'token',
+      phase: 'fix',
+      scope,
+    });
+
+    expect(result.results[0].success).toBe(false);
+    expect(result.results[0].error).toMatch(/Async poll URL/);
+    expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain(pollUrl);
+  });
+
+  it('polls ARM operation URLs with GET', async () => {
+    mockAsyncCreate(POLL);
+    await executeAzurePlanSteps({
+      steps: [createRg],
+      accessToken: 'token',
+      phase: 'fix',
+      scope,
+    });
+    const poll = fetchMock.mock.calls.find(([url]) => url === POLL);
+    expect(poll?.[1]).toMatchObject({ method: 'GET' });
+  });
+});
+
+describe('asyncPollUrlProblem', () => {
+  it('allows only https://management.azure.com', () => {
+    expect(asyncPollUrlProblem(POLL)).toBeNull();
+    expect(asyncPollUrlProblem('not a url')).toMatch(/malformed/);
+    expect(
+      asyncPollUrlProblem('https://user:pw@management.azure.com/op'),
+    ).toMatch(/must be https/);
+  });
+});

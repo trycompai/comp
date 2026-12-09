@@ -3,7 +3,6 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
-  UnprocessableEntityException,
 } from '@nestjs/common';
 import { AuditLogEntityType, db, Prisma } from '@db';
 import { PurgeOrganizationSnapshotService } from './purge-organization-snapshot.service';
@@ -39,23 +38,10 @@ export class PurgeOrganizationService {
       );
     }
 
-    // Fail closed if we cannot write a durable audit trail. The target org's
-    // audit log will be cascade-deleted, so we require the acting admin to
-    // have another active membership to hold the record.
-    const loggingOrgId = await this.findAdminMembershipOrgId(
-      adminUserId,
-      organizationId,
-    );
-    if (!loggingOrgId) {
-      throw new UnprocessableEntityException(
-        'Cannot purge organization: platform admin has no other active ' +
-          'organization membership to record the audit trail against. Add the ' +
-          'admin as a member of another organization before retrying.',
-      );
-    }
-
+    // Fail closed if we cannot write a durable audit trail. It goes to the
+    // platform audit log, which no customer org can read and which the
+    // organization delete does not cascade into.
     await this.writeAdminAuditLog({
-      loggingOrgId,
       adminUserId,
       snapshot,
       status: 'initiated',
@@ -96,7 +82,6 @@ export class PurgeOrganizationService {
       // failure to mask the underlying purge error.
       try {
         await this.writeAdminAuditLog({
-          loggingOrgId,
           adminUserId,
           snapshot,
           status: 'failed',
@@ -136,7 +121,6 @@ export class PurgeOrganizationService {
     // The "initiated" record written earlier is the durable trail.
     try {
       await this.writeAdminAuditLog({
-        loggingOrgId,
         adminUserId,
         snapshot,
         status: 'completed',
@@ -215,7 +199,6 @@ export class PurgeOrganizationService {
   }
 
   private async writeAdminAuditLog(params: {
-    loggingOrgId: string;
     adminUserId: string;
     snapshot: PurgeSnapshot;
     status: 'initiated' | 'completed' | 'failed';
@@ -264,41 +247,14 @@ export class PurgeOrganizationService {
       >;
     }
 
-    await db.auditLog.create({
+    await db.platformAuditLog.create({
       data: {
-        organizationId: params.loggingOrgId,
         userId: params.adminUserId,
-        memberId: null,
         entityType: AuditLogEntityType.organization,
         entityId: params.snapshot.organization.id,
         description,
         data: data as Prisma.InputJsonValue,
       },
     });
-  }
-
-  // Membership must predate this request by at least this much, to prevent an
-  // admin from self-inviting into an arbitrary org immediately before a purge
-  // to satisfy the audit-trail requirement.
-  private static readonly MIN_LOGGING_MEMBERSHIP_AGE_MS = 60 * 60 * 1000;
-
-  private async findAdminMembershipOrgId(
-    adminUserId: string,
-    excludeOrgId: string,
-  ): Promise<string | null> {
-    const cutoff = new Date(
-      Date.now() - PurgeOrganizationService.MIN_LOGGING_MEMBERSHIP_AGE_MS,
-    );
-    const member = await db.member.findFirst({
-      where: {
-        userId: adminUserId,
-        organizationId: { not: excludeOrgId },
-        deactivated: false,
-        createdAt: { lt: cutoff },
-      },
-      select: { organizationId: true },
-      orderBy: { createdAt: 'asc' },
-    });
-    return member?.organizationId ?? null;
   }
 }

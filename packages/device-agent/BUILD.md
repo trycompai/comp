@@ -136,6 +136,19 @@ hardened runtime (JIT, network access, etc.).
 
 If these are not set, the build proceeds unsigned (fine for local development).
 
+### Electron fuses
+
+`scripts/electron-fuses.js` runs as the electron-builder `afterPack` hook, before
+signing. It turns off Node mode (`ELECTRON_RUN_AS_NODE`), `NODE_OPTIONS` and
+`--inspect*`, and turns on ASAR integrity validation and ASAR-only loading.
+Check a packaged app with:
+
+```bash
+node scripts/electron-fuses.js verify release/linux-unpacked/comp-ai-device-agent
+```
+
+The release workflow runs this check for every platform.
+
 ### Windows
 
 Set these environment variables for Authenticode signing:

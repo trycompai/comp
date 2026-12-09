@@ -23,6 +23,10 @@ import {
   isManualRemediation,
 } from './manual-remediation';
 import { applyResolvedMetricFilterLogGroup } from './metric-filter-loggroup';
+import {
+  buildPermissionScript,
+  filterValidIamActions,
+} from './iam-permission-script';
 import type { FixPlan, AwsCommandStep } from './ai-remediation.prompt';
 
 const UNSUPPORTED_S3_ACL_PERMISSIONS = new Set(['s3:PutBucketAcl']);
@@ -140,15 +144,20 @@ export class RemediationService {
     const findingKey = evidence.findingKey as string;
 
     // RECHECK MODE: if frontend sends cachedPermissions, skip AI entirely
-    // Just re-read the role and compare against the SAME list
-    if (params.cachedPermissions && params.cachedPermissions.length > 0) {
+    // Just re-read the role and compare against the SAME list. The list comes
+    // from the request body, so re-validate it before it reaches a script.
+    const cachedPermissions = filterValidIamActions(
+      params.cachedPermissions ?? [],
+    );
+    if (cachedPermissions.length > 0) {
       this.logger.log(
-        `Recheck mode: checking ${params.cachedPermissions.length} cached permissions: ${params.cachedPermissions.slice(0, 5).join(', ')}...`,
+        `Recheck mode: checking ${cachedPermissions.length} cached permissions: ${cachedPermissions.slice(0, 5).join(', ')}...`,
       );
       const remediationCreds =
         await this.awsSecurityService.assumeRemediationRole(
           credentials,
           region,
+          connection.organizationId,
         );
       let missingPermissions: string[] | undefined;
       let permissionFixScript: string | undefined;
@@ -158,22 +167,20 @@ export class RemediationService {
           region,
         );
         this.logger.log(`Role has ${existingActions.size} actions`);
-        const missing = params.cachedPermissions.filter(
+        const missing = cachedPermissions.filter(
           (p) => !this.isPermissionCovered(p, existingActions),
         );
         if (missing.length > 0) {
           missingPermissions = missing;
           // Always include ALL cached permissions in script — not just missing ones
           // This prevents overwrite issues with IAM eventual consistency
-          permissionFixScript = this.buildStaticPermissionScript(
-            params.cachedPermissions,
-          );
+          permissionFixScript = buildPermissionScript(cachedPermissions);
         }
       } catch (err) {
         this.logger.warn(
           `Cannot read role policies on recheck: ${err instanceof Error ? err.message : String(err)}`,
         );
-        missingPermissions = params.cachedPermissions;
+        missingPermissions = cachedPermissions;
       }
 
       // Return cached plan data with updated permission status
@@ -187,13 +194,13 @@ export class RemediationService {
         proposedState: cachedPlan?.proposedState ?? {},
         description: cachedPlan?.description ?? 'Recheck permissions',
         risk: cachedPlan?.risk ?? 'medium',
-        apiCalls: cachedPlan?.requiredPermissions ?? params.cachedPermissions,
+        apiCalls: cachedPlan?.requiredPermissions ?? cachedPermissions,
         guidedOnly: false,
         rollbackSupported: cachedPlan?.rollbackSupported ?? true,
         requiresAcknowledgment: 'checkbox' as const,
         acknowledgmentMessage:
           'This fix will modify your AWS infrastructure. Please review the changes above before proceeding.',
-        allRequiredPermissions: params.cachedPermissions,
+        allRequiredPermissions: cachedPermissions,
         ...(missingPermissions &&
           missingPermissions.length > 0 && {
             missingPermissions,
@@ -236,6 +243,7 @@ export class RemediationService {
             await this.awsSecurityService.assumeRemediationRole(
               credentials,
               region,
+              connection.organizationId,
             );
           const readResult = await executePlanSteps({
             steps: plan.readSteps,
@@ -330,7 +338,7 @@ export class RemediationService {
 
           // Filter out dangerous + unnecessary
           const dangerousActions = /Delete|Remove|Terminate|Deregister/i;
-          const permissionsList = [...allPerms]
+          const permissionsList = filterValidIamActions([...allPerms])
             .filter((p) => !dangerousActions.test(p.split(':')[1] ?? ''))
             .filter(
               (p) => p !== 'sts:GetCallerIdentity' && p !== 'sts:AssumeRole',
@@ -356,16 +364,14 @@ export class RemediationService {
                 `Missing ${missing.length} permissions: ${missing.join(', ')}`,
               );
               missingPermissions = missing;
-              permissionFixScript =
-                this.buildStaticPermissionScript(permissionsList);
+              permissionFixScript = buildPermissionScript(permissionsList);
             }
           } catch (err) {
             this.logger.warn(
               `Cannot read role policies: ${err instanceof Error ? err.message : String(err)}`,
             );
             missingPermissions = permissionsList;
-            permissionFixScript =
-              this.buildStaticPermissionScript(permissionsList);
+            permissionFixScript = buildPermissionScript(permissionsList);
           }
 
           // Cache the refined plan + permissions for execute and Recheck.
@@ -438,6 +444,7 @@ export class RemediationService {
     remediationKey: string;
     userId: string;
     acknowledgment?: string;
+    approvalToken?: string;
   }) {
     // Delegate GCP/Azure to dedicated services
     const connection = await this.getConnection(params);
@@ -569,6 +576,7 @@ export class RemediationService {
         await this.awsSecurityService.assumeRemediationRole(
           credentials,
           region,
+          connection.organizationId,
         );
 
       // Phase 1: Execute read steps to get REAL AWS state
@@ -755,13 +763,16 @@ export class RemediationService {
           const cached = this.planCache.get(
             `${params.connectionId}:${params.checkResultId}:${params.remediationKey}`,
           );
-          const allPerms = new Set([
+          const missingActions = filterValidIamActions(
+            suggestion.missingActions,
+          );
+          const allPerms = filterValidIamActions([
             ...(cached?.permissionsList ?? plan.requiredPermissions),
-            ...suggestion.missingActions,
+            ...missingActions,
           ]);
-          const mergedScript = this.buildStaticPermissionScript([...allPerms]);
+          const mergedScript = buildPermissionScript(allPerms);
           permissionError = {
-            missingActions: suggestion.missingActions,
+            missingActions,
             fixScript: mergedScript,
           };
         } catch {
@@ -826,7 +837,11 @@ export class RemediationService {
 
     const region = this.getRegion(credentials);
     const remediationCreds =
-      await this.awsSecurityService.assumeRemediationRole(credentials, region);
+      await this.awsSecurityService.assumeRemediationRole(
+        credentials,
+        region,
+        action.organizationId,
+      );
 
     try {
       const result = await executePlanSteps({
@@ -872,7 +887,7 @@ export class RemediationService {
           permissionInfo.missingActions.length > 0
             ? permissionInfo.missingActions
             : ['(could not determine specific action)'];
-        const script = this.buildStaticPermissionScript(missingActions);
+        const script = buildPermissionScript(missingActions);
         throw new Error(
           JSON.stringify({
             message: `Rollback failed: missing permissions`,
@@ -1027,20 +1042,6 @@ export class RemediationService {
     }
 
     return command.replace('Command', '');
-  }
-
-  /**
-   * Build a permission script. Always includes ALL provided permissions.
-   * No IAM reads, no merging — avoids eventual consistency issues.
-   */
-  private buildStaticPermissionScript(permissions: string[]): string {
-    const sorted = [...new Set(permissions)].sort();
-    return [
-      'aws iam put-role-policy',
-      '  --role-name CompAI-Remediator',
-      '  --policy-name CompAI-AutoFix',
-      `  --policy-document '${JSON.stringify({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: sorted, Resource: '*' }] })}'`,
-    ].join(' \\\n');
   }
 
   private getRegion(credentials: Record<string, unknown>): string {

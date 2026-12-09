@@ -86,13 +86,10 @@ jspm_packages/
 # Yarn Integrity file
 .yarn-integrity
 
-# dotenv environment variables files
-.env
-.env.test
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+# dotenv environment variables files, at every depth. Containers get them at
+# runtime through env_file; they must never be baked into an image.
+**/.env*
+!**/.env*.example
 
 # Parcel-bundler cache
 .cache

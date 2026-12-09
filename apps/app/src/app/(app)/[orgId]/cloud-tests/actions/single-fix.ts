@@ -57,6 +57,8 @@ interface SingleFixInput {
   checkResultId: string;
   remediationKey: string;
   acknowledgment?: string;
+  /** The signed plan from the preview — only that exact plan runs. */
+  approvalToken?: string;
 }
 
 export async function startSingleFix(
@@ -85,6 +87,7 @@ export async function startSingleFix(
         remediationKey: input.remediationKey,
         userId: session.user.id,
         acknowledgment: input.acknowledgment,
+        approvalToken: input.approvalToken,
       },
       { tags: [organizationId] },
     );

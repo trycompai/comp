@@ -14,9 +14,15 @@ import { OAuthCredentialsService } from '../services/oauth-credentials.service';
 import { AutoCheckRunnerService } from '../services/auto-check-runner.service';
 import { CloudSecurityService } from '../../cloud-security/cloud-security.service';
 
+const mockMemberFindFirst = jest.fn();
+
 jest.mock('@db', () => ({
   ...jest.requireActual('@prisma/client'),
-  db: {},
+  db: {
+    member: {
+      findFirst: (...args: unknown[]) => mockMemberFindFirst(...args),
+    },
+  },
 }));
 
 jest.mock('../../auth/auth.server', () => ({
@@ -349,6 +355,8 @@ describe('OAuthController', () => {
     beforeEach(() => {
       (mockResponse.redirect as jest.Mock).mockClear();
       mockedGetSession.mockReset();
+      mockMemberFindFirst.mockReset();
+      mockMemberFindFirst.mockResolvedValue({ id: 'mem_1' });
       setMatchingSession();
     });
 
@@ -393,6 +401,54 @@ describe('OAuthController', () => {
       expect(mockResponse.redirect).toHaveBeenCalled();
       const redirectUrl = (mockResponse.redirect as jest.Mock).mock.calls[0][0];
       expect(redirectUrl).toContain('error=invalid_state');
+    });
+
+    it.each(['https://evil.test/steal', 'not-a-url'])(
+      'does not follow an unsafe persisted OAuth return URL: %s',
+      async (redirectUrl) => {
+        mockOAuthStateRepository.findByState.mockResolvedValue({
+          state: 'expired_external',
+          providerSlug: 'github',
+          organizationId: 'org_1',
+          redirectUrl,
+          expiresAt: new Date(Date.now() - 60000),
+        });
+        await controller.oauthCallback(
+          { code: 'code', state: 'expired_external' },
+          mockRequest,
+          mockResponse,
+        );
+        const target = new URL(
+          (mockResponse.redirect as jest.Mock).mock.calls[0][0],
+        );
+        expect(target.origin).toBe(
+          process.env.APP_URL || 'http://localhost:3000',
+        );
+        expect(target.pathname).toBe('/org_1/integrations');
+        expect(target.searchParams.get('error')).toBe('expired_state');
+      },
+    );
+
+    it('follows an app-origin persisted OAuth return URL', async () => {
+      const appUrl = process.env.APP_URL || 'http://localhost:3000';
+      mockOAuthStateRepository.findByState.mockResolvedValue({
+        state: 'expired_app',
+        providerSlug: 'github',
+        organizationId: 'org_1',
+        redirectUrl: `${appUrl}/org_1/tasks/tsk_1?tab=automations`,
+        expiresAt: new Date(Date.now() - 60000),
+      });
+      await controller.oauthCallback(
+        { code: 'code', state: 'expired_app' },
+        mockRequest,
+        mockResponse,
+      );
+      const target = new URL(
+        (mockResponse.redirect as jest.Mock).mock.calls[0][0],
+      );
+      expect(target.pathname).toBe('/org_1/tasks/tsk_1');
+      expect(target.searchParams.get('tab')).toBe('automations');
+      expect(target.searchParams.get('error')).toBe('expired_state');
     });
 
     it('should redirect with error when state is expired', async () => {
@@ -899,9 +955,9 @@ describe('OAuthController', () => {
         expect(redirectUrl).toContain('error=session_mismatch');
       });
 
-      it('redirects with session_mismatch when session.activeOrganizationId is set and does not match oauthState.organizationId', async () => {
+      it('redirects with session_mismatch when the user is no longer an active member of the state organization', async () => {
         mockOAuthStateRepository.findByState.mockResolvedValue(validState);
-        setMatchingSession({ activeOrganizationId: 'org_other' });
+        mockMemberFindFirst.mockResolvedValue(null);
 
         await controller.oauthCallback(
           { code: 'auth_code', state: 'valid_state' },
@@ -909,12 +965,38 @@ describe('OAuthController', () => {
           mockResponse,
         );
 
+        expect(mockMemberFindFirst).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              userId: 'user_1',
+              organizationId: 'org_1',
+              isActive: true,
+              deactivated: false,
+            },
+          }),
+        );
         expect(mockOAuthStateRepository.delete).toHaveBeenCalledWith(
           'valid_state',
         );
         const redirectUrl = (mockResponse.redirect as jest.Mock).mock
           .calls[0][0];
         expect(redirectUrl).toContain('error=session_mismatch');
+      });
+
+      it('proceeds when another tab switched the session to a different organization the user also belongs to', async () => {
+        mockOAuthStateRepository.findByState.mockResolvedValue(validState);
+        setMatchingSession({ activeOrganizationId: 'org_other' });
+        mockedGetManifest.mockReturnValue(undefined as never);
+
+        await controller.oauthCallback(
+          { code: 'auth_code', state: 'valid_state' },
+          mockRequest,
+          mockResponse,
+        );
+
+        const redirectUrl = (mockResponse.redirect as jest.Mock).mock
+          .calls[0][0];
+        expect(redirectUrl).toContain('error=token_exchange_failed');
       });
 
       it('proceeds when session.user.id matches and activeOrganizationId is absent', async () => {

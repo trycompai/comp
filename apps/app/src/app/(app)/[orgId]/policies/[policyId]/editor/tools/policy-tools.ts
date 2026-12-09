@@ -1,39 +1,11 @@
-import { env } from '@/env.mjs';
+import { evidenceFormTypeSchema } from '@trycompai/company';
 import { type InferUITools, tool } from 'ai';
 import { z } from 'zod';
+import { apiCall, asUntrusted, resourceIdSchema } from './api-request';
 
 interface PolicyToolsOptions {
   currentPolicyId: string;
   cookieHeader: string;
-}
-
-/**
- * Make an authenticated API call to the NestJS backend,
- * forwarding the user's session cookies for RBAC enforcement.
- */
-async function apiCall<T = unknown>({
-  endpoint,
-  cookieHeader,
-}: {
-  endpoint: string;
-  cookieHeader: string;
-}): Promise<T> {
-  const baseUrl = env.NEXT_PUBLIC_API_URL || 'http://localhost:3333';
-  const response = await fetch(`${baseUrl}${endpoint}`, {
-    method: 'GET',
-    headers: {
-      'Content-Type': 'application/json',
-      Cookie: cookieHeader,
-    },
-    cache: 'no-store',
-  });
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`API error ${response.status}: ${text}`);
-  }
-
-  return response.json() as Promise<T>;
 }
 
 export function getPolicyTools({ currentPolicyId, cookieHeader }: PolicyToolsOptions) {
@@ -87,10 +59,10 @@ export function getPolicyTools({ currentPolicyId, cookieHeader }: PolicyToolsOpt
       inputSchema: z.object({}),
       execute: async () => {
         const result = await apiCall<{ data: Array<Record<string, unknown>>; count: number }>({
-          endpoint: '/v1/vendors',
+          segments: ['v1', 'vendors'],
           cookieHeader,
         });
-        return { vendors: result.data, count: result.count };
+        return asUntrusted({ vendors: result.data, count: result.count });
       },
     }),
 
@@ -98,15 +70,18 @@ export function getPolicyTools({ currentPolicyId, cookieHeader }: PolicyToolsOpt
       description:
         'Get full details for a specific vendor by ID, including contacts, risk assessment, and compliance badges.',
       inputSchema: z.object({
-        vendorId: z.string().describe('The vendor ID to look up'),
+        vendorId: resourceIdSchema.describe('The vendor ID to look up'),
       }),
       execute: async ({ vendorId }) => {
+        if (!resourceIdSchema.safeParse(vendorId).success) {
+          return { error: 'Invalid vendor ID' };
+        }
         try {
           const vendor = await apiCall<Record<string, unknown>>({
-            endpoint: `/v1/vendors/${vendorId}`,
+            segments: ['v1', 'vendors', vendorId],
             cookieHeader,
           });
-          return { vendor };
+          return asUntrusted({ vendor });
         } catch {
           return { error: 'Vendor not found' };
         }
@@ -119,14 +94,14 @@ export function getPolicyTools({ currentPolicyId, cookieHeader }: PolicyToolsOpt
       inputSchema: z.object({}),
       execute: async () => {
         const result = await apiCall<{ data: Array<Record<string, unknown>>; count: number }>({
-          endpoint: '/v1/policies',
+          segments: ['v1', 'policies'],
           cookieHeader,
         });
         // Filter out the current policy
         const filtered = result.data.filter(
           (p) => p.id !== currentPolicyId,
         );
-        return { policies: filtered, count: filtered.length };
+        return asUntrusted({ policies: filtered, count: filtered.length });
       },
     }),
 
@@ -134,18 +109,21 @@ export function getPolicyTools({ currentPolicyId, cookieHeader }: PolicyToolsOpt
       description:
         'Get the full content of another policy by ID. Useful for referencing specific policy language or ensuring consistency.',
       inputSchema: z.object({
-        policyId: z.string().describe('The policy ID to look up'),
+        policyId: resourceIdSchema.describe('The policy ID to look up'),
       }),
       execute: async ({ policyId }) => {
+        if (!resourceIdSchema.safeParse(policyId).success) {
+          return { error: 'Invalid policy ID' };
+        }
         if (policyId === currentPolicyId) {
           return { error: 'This is the current policy. Its content is already in context.' };
         }
         try {
           const policy = await apiCall<Record<string, unknown>>({
-            endpoint: `/v1/policies/${policyId}`,
+            segments: ['v1', 'policies', policyId],
             cookieHeader,
           });
-          return { policy };
+          return asUntrusted({ policy });
         } catch {
           return { error: 'Policy not found' };
         }
@@ -156,20 +134,22 @@ export function getPolicyTools({ currentPolicyId, cookieHeader }: PolicyToolsOpt
       description:
         'List evidence submissions in the organization. Returns form type, status, submission date, and submitter info. Useful for referencing compliance evidence when editing policies.',
       inputSchema: z.object({
-        formType: z
-          .string()
+        formType: evidenceFormTypeSchema
           .optional()
           .describe(
             'Optional filter by form type: board-meeting, it-leadership-meeting, risk-committee-meeting, meeting, access-request, whistleblower-report, penetration-test, rbac-matrix, infrastructure-inventory, employee-performance-evaluation, network-diagram, tabletop-exercise',
           ),
       }),
       execute: async ({ formType }) => {
-        const params = formType ? `?formType=${formType}` : '';
+        if (formType !== undefined && !evidenceFormTypeSchema.safeParse(formType).success) {
+          return { error: 'Invalid form type' };
+        }
         const result = await apiCall<{ data: Array<Record<string, unknown>>; count: number }>({
-          endpoint: `/v1/evidence${params}`,
+          segments: ['v1', 'evidence'],
+          query: formType ? { formType } : undefined,
           cookieHeader,
         });
-        return { evidence: result.data, count: result.count };
+        return asUntrusted({ evidence: result.data, count: result.count });
       },
     }),
   };

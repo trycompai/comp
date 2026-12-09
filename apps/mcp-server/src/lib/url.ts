@@ -6,6 +6,19 @@ const hasOwn = Object.prototype.hasOwnProperty;
 
 export type Params = Partial<Record<string, string | number>>;
 
+// The URL parser collapses `.` and `..` segments (also percent-encoded), so
+// such a value would send the request to another route.
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
+function assertPathSegment(placeholder: string, value: string): void {
+  if (value === "") {
+    throw new Error(`Parameter '${placeholder}' must not be empty`);
+  }
+  if (DOT_SEGMENT.test(value)) {
+    throw new Error(`Parameter '${placeholder}' must not be a dot-segment`);
+  }
+}
+
 export function pathToFunc(
   pathPattern: string,
   options?: { charEncoding?: "percent" | "none" },
@@ -25,9 +38,11 @@ export function pathToFunc(
         );
       }
 
-      return options?.charEncoding === "percent"
+      const segment = options?.charEncoding === "percent"
         ? encodeURIComponent(`${value}`)
         : `${value}`;
+      assertPathSegment(placeholder, segment);
+      return segment;
     });
   };
 }

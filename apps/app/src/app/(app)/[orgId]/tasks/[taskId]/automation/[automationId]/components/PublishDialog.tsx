@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { executeAutomationScript, publishAutomation } from '../actions/task-automation-actions';
 import { useAutomationVersions } from '../hooks/use-automation-versions';
 import { useSharedChatContext } from '../lib/chat-context';
+import { useCanExecuteAutomation } from '../lib/use-can-execute-automation';
 
 interface PublishDialogProps {
   open: boolean;
@@ -37,6 +38,8 @@ export function PublishDialog({ open, onOpenChange }: PublishDialogProps) {
   const [showPostPublishOptions, setShowPostPublishOptions] = useState(false);
   const [publishedVersion, setPublishedVersion] = useState<number | null>(null);
   const { mutate } = useAutomationVersions();
+  // Publishing and the test run it starts both reach the org's secrets.
+  const canExecuteAutomation = useCanExecuteAutomation();
 
   const handleDialogChange = (newOpen: boolean) => {
     onOpenChange(newOpen);
@@ -137,7 +140,7 @@ export function PublishDialog({ open, onOpenChange }: PublishDialogProps) {
               >
                 Cancel
               </Button>
-              <Button onClick={handlePublish} disabled={isPublishing}>
+              <Button onClick={handlePublish} disabled={isPublishing || !canExecuteAutomation}>
                 {isPublishing && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 {isPublishing ? 'Publishing...' : 'Publish'}
               </Button>

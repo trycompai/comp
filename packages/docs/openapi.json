@@ -190,11 +190,6 @@
                     "description": "Whether onboarding is completed",
                     "example": true
                   },
-                  "fleetDmLabelId": {
-                    "type": "integer",
-                    "description": "FleetDM label ID for device management",
-                    "example": 123
-                  },
                   "isFleetSetupCompleted": {
                     "type": "boolean",
                     "description": "Whether FleetDM setup is completed",
@@ -5831,6 +5826,7 @@
     },
     "/v1/cloud-security/runs/{runId}": {
       "get": {
+        "description": "Poll a scan started by POST /v1/cloud-security/trigger/{connectionId}; pass that connectionId. Returns completed, success, and the scan output when done. Runs of other tasks, connections, or organizations return 404.",
         "operationId": "CloudSecurityController_getRunStatus_v1",
         "parameters": [
           {
@@ -5859,14 +5855,13 @@
         "tags": [
           "CloudSecurity"
         ],
-        "description": "Get a cloud security scan run by ID in Comp AI. Run AWS, Azure, and GCP cloud security scans, detect enabled services, review findings, and connect cloud posture results to compliance work.",
         "x-mint": {
           "metadata": {
             "title": "Get a cloud security scan run by ID | Comp AI API",
             "sidebarTitle": "Get a cloud security scan run by ID",
-            "description": "Get a cloud security scan run by ID in Comp AI. Run AWS, Azure, and GCP cloud security scans, detect enabled services, review findings, and connect cloud.",
+            "description": "Poll a scan started by POST /v1/cloud-security/trigger/{connectionId}; pass that connectionId. Returns completed, success, and the scan output when done.",
             "og:title": "Get a cloud security scan run by ID | Comp AI API",
-            "og:description": "Get a cloud security scan run by ID in Comp AI. Run AWS, Azure, and GCP cloud security scans, detect enabled services, review findings, and connect cloud."
+            "og:description": "Poll a scan started by POST /v1/cloud-security/trigger/{connectionId}; pass that connectionId. Returns completed, success, and the scan output when done."
           }
         },
         "x-speakeasy-mcp": {
@@ -10122,6 +10117,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPolicyControlsDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -12455,6 +12460,7 @@
     },
     "/v1/device-agent/auth-code": {
       "post": {
+        "description": "Create a single-use device-agent auth code for a sign-in the user confirmed. Requires a consent token from POST /v1/device-agent/auth-consent.",
         "operationId": "DeviceAgentController_generateAuthCode_v1",
         "parameters": [],
         "requestBody": {
@@ -12476,18 +12482,55 @@
         "tags": [
           "Device Agent"
         ],
-        "description": "Create a device-agent auth code in Comp AI. Register employee devices, submit device compliance check-ins, download agent builds, and manage endpoint security status.",
         "x-mint": {
           "metadata": {
             "title": "Create a device-agent auth code | Comp AI API",
             "sidebarTitle": "Create a device-agent auth code",
-            "description": "Create a device-agent auth code in Comp AI. Register employee devices, submit device compliance check-ins, download agent builds, and manage endpoint.",
+            "description": "Create a single-use device-agent auth code for a sign-in the user confirmed. Requires a consent token from POST /v1/device-agent/auth-consent.",
             "og:title": "Create a device-agent auth code | Comp AI API",
-            "og:description": "Create a device-agent auth code in Comp AI. Register employee devices, submit device compliance check-ins, download agent builds, and manage endpoint."
+            "og:description": "Create a single-use device-agent auth code for a sign-in the user confirmed. Requires a consent token from POST /v1/device-agent/auth-consent."
           }
         },
         "x-speakeasy-mcp": {
           "name": "generate-auth-code"
+        }
+      }
+    },
+    "/v1/device-agent/auth-consent": {
+      "post": {
+        "description": "Record that the signed-in user confirmed a device-agent sign-in. Returns a single-use consent token for POST /v1/device-agent/auth-code.",
+        "operationId": "DeviceAgentController_recordAuthConsent_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthConsentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Confirm a device-agent sign-in",
+        "tags": [
+          "Device Agent"
+        ],
+        "x-mint": {
+          "metadata": {
+            "title": "Confirm a device-agent sign-in | Comp AI API",
+            "sidebarTitle": "Confirm a device-agent sign-in",
+            "description": "Record that the signed-in user confirmed a device-agent sign-in. Returns a single-use consent token for POST /v1/device-agent/auth-code.",
+            "og:title": "Confirm a device-agent sign-in | Comp AI API",
+            "og:description": "Record that the signed-in user confirmed a device-agent sign-in. Returns a single-use consent token for POST /v1/device-agent/auth-code."
+          }
+        },
+        "x-speakeasy-mcp": {
+          "name": "record-auth-consent"
         }
       }
     },
@@ -27083,11 +27126,6 @@
             "description": "Whether member is active",
             "example": true
           },
-          "fleetDmLabelId": {
-            "type": "number",
-            "description": "FleetDM label ID for member devices",
-            "example": 123
-          },
           "jobTitle": {
             "type": "string",
             "description": "Job title for the member",
@@ -27109,8 +27147,7 @@
                 "userId": "usr_abc123def456",
                 "role": "admin",
                 "department": "it",
-                "isActive": true,
-                "fleetDmLabelId": 123
+                "isActive": true
               },
               {
                 "userId": "usr_def456ghi789",
@@ -27152,11 +27189,6 @@
             "type": "boolean",
             "description": "Whether to deactivate this member (soft delete)",
             "example": false
-          },
-          "fleetDmLabelId": {
-            "type": "number",
-            "description": "FleetDM label ID for member devices",
-            "example": 123
           },
           "jobTitle": {
             "type": "string",
@@ -27483,7 +27515,7 @@
           },
           "credentials": {
             "type": "object",
-            "description": "Provider-specific credential fields. Keys differ by provider — call get-provider-details for the exact shape. For AWS (Cloud Tests) the fields are: connectionName (display name), awsType ('aws-commercial' or 'aws-govcloud'), roleArn (auditor role), externalId (typically your org id), regions (string array), and optionally remediationRoleArn and awsScanMode ('comp_scanners' or 'security_hub'). Omit credentials for OAuth providers — use POST /v1/integrations/oauth/start instead.",
+            "description": "Provider-specific credential fields. Keys differ by provider — call get-provider-details for the exact shape. For AWS (Cloud Tests) the fields are: connectionName (display name), awsType ('aws-commercial' or 'aws-govcloud'), roleArn (auditor role), externalId (must be your organization id; defaults to it when omitted), regions (string array), and optionally remediationRoleArn and awsScanMode ('comp_scanners' or 'security_hub'). Omit credentials for OAuth providers — use POST /v1/integrations/oauth/start instead.",
             "additionalProperties": true,
             "example": {
               "connectionName": "Production AWS",
@@ -29118,6 +29150,24 @@
           "s3Key"
         ]
       },
+      "AddPolicyControlsDto": {
+        "type": "object",
+        "properties": {
+          "controlIds": {
+            "description": "IDs of controls in your organization to map to the policy",
+            "example": [
+              "ctl_abc123def456"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "controlIds"
+        ]
+      },
       "CreatePolicyDto": {
         "type": "object",
         "properties": {
@@ -29487,7 +29537,38 @@
       },
       "AuthCodeDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "consent_token": {
+            "type": "string",
+            "description": "Single-use token from POST /v1/device-agent/auth-consent, issued when the signed-in user confirmed the device sign-in",
+            "example": "5d2e8f1a3b4c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e"
+          }
+        },
+        "required": [
+          "consent_token"
+        ]
+      },
+      "AuthConsentDto": {
+        "type": "object",
+        "properties": {
+          "callback_port": {
+            "type": "number",
+            "description": "Localhost port the device agent is listening on to receive the auth callback",
+            "minimum": 1,
+            "maximum": 65535,
+            "example": 54321
+          },
+          "state": {
+            "type": "string",
+            "description": "Opaque anti-forgery value generated by the device agent and echoed back on callback",
+            "example": "9f2c1b7a4d3e5f60718293a4b5c6d7e8",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "callback_port",
+          "state"
+        ]
       },
       "RegisterDeviceDto": {
         "type": "object",

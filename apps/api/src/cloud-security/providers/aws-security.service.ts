@@ -6,6 +6,7 @@ import {
   GetCostAndUsageCommand,
 } from '@aws-sdk/client-cost-explorer';
 import type { SecurityFinding } from '../cloud-security.service';
+import { assertAwsExternalIdBoundToOrg } from '../../integration-platform/utils/aws-external-id-binding';
 import {
   type AwsPartition,
   getAwsBaseCredentials,
@@ -152,12 +153,17 @@ export class AWSSecurityService {
   async scanSecurityFindings(
     credentials: Record<string, unknown>,
     variables: Record<string, unknown>,
-    enabledServices?: string[],
-    mode: AwsScanMode = DEFAULT_AWS_SCAN_MODE,
+    enabledServices: string[] | undefined,
+    mode: AwsScanMode | undefined,
+    organizationId: string,
   ): Promise<SecurityFinding[]> {
-    const setup = await this.prepareScan(credentials, variables);
+    const setup = await this.prepareScan(
+      credentials,
+      variables,
+      organizationId,
+    );
 
-    if (mode === 'security_hub') {
+    if ((mode ?? DEFAULT_AWS_SCAN_MODE) === 'security_hub') {
       return this.scanViaSecurityHub(setup);
     }
     return this.scanViaAdapters(setup, enabledServices);
@@ -172,6 +178,7 @@ export class AWSSecurityService {
   private async prepareScan(
     credentials: Record<string, unknown>,
     variables: Record<string, unknown>,
+    organizationId: string,
   ): Promise<AwsScanSetup> {
     const isRoleAuth = Boolean(credentials.roleArn && credentials.externalId);
     const isKeyAuth = Boolean(
@@ -212,6 +219,7 @@ export class AWSSecurityService {
       ? await this.resolveRoleCredentials({
           roleArn: credentials.roleArn as string,
           externalId: credentials.externalId as string,
+          organizationId,
           partition,
           regions: configuredRegions,
           primaryRegion,
@@ -232,6 +240,7 @@ export class AWSSecurityService {
   private async resolveRoleCredentials(params: {
     roleArn: string;
     externalId: string;
+    organizationId: string;
     partition: AwsPartition;
     regions: string[];
     primaryRegion: string;
@@ -248,6 +257,7 @@ export class AWSSecurityService {
     return this.assumeRole({
       roleArn: params.roleArn,
       externalId: params.externalId,
+      organizationId: params.organizationId,
       region: params.primaryRegion,
       partition: params.partition,
     });
@@ -267,6 +277,7 @@ export class AWSSecurityService {
   async resolveRoleSession(
     credentials: Record<string, unknown>,
     variables: Record<string, unknown>,
+    organizationId: string,
   ): Promise<{
     accessKeyId: string;
     secretAccessKey: string;
@@ -291,6 +302,7 @@ export class AWSSecurityService {
     const session = await this.resolveRoleCredentials({
       roleArn: credentials.roleArn as string,
       externalId: credentials.externalId as string,
+      organizationId,
       partition,
       regions: configuredRegions,
       primaryRegion: configuredRegions[0],
@@ -504,6 +516,7 @@ export class AWSSecurityService {
   async assumeRemediationRole(
     credentials: Record<string, unknown>,
     region: string,
+    organizationId: string,
   ): Promise<AwsCredentials> {
     const remediationRoleArn = credentials.remediationRoleArn as
       | string
@@ -523,6 +536,7 @@ export class AWSSecurityService {
     return this.assumeRole({
       roleArn: remediationRoleArn,
       externalId: credentials.externalId as string,
+      organizationId,
       region,
       sessionName: 'CompSecurityRemediation',
       partition,
@@ -535,11 +549,17 @@ export class AWSSecurityService {
   async assumeRole(params: {
     roleArn: string;
     externalId: string;
+    /** Owner of the connection row the credentials came from. */
+    organizationId: string;
     region: string;
     sessionName?: string;
     partition?: AwsPartition;
   }): Promise<AwsCredentials> {
     const { roleArn, externalId, region, sessionName } = params;
+    await assertAwsExternalIdBoundToOrg({
+      externalId,
+      organizationId: params.organizationId,
+    });
     const parsedRoleArn = parseAwsRoleArn(roleArn);
     const partition =
       params.partition ?? parsedRoleArn?.partition ?? getAwsPartitionForRegion(region);
@@ -630,6 +650,7 @@ export class AWSSecurityService {
   async detectActiveServices(
     credentials: Record<string, unknown>,
     variables: Record<string, unknown>,
+    organizationId: string,
   ): Promise<string[]> {
     const partition = normalizeAwsPartition(
       credentials.awsType ?? variables.awsType,
@@ -663,6 +684,7 @@ export class AWSSecurityService {
       awsCredentials = await this.assumeRole({
         roleArn: credentials.roleArn as string,
         externalId: credentials.externalId as string,
+        organizationId,
         region: primaryRegion,
         partition,
       });

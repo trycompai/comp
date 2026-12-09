@@ -53,13 +53,52 @@ export class FleetService {
     );
   }
 
-  async getHostsByLabel(labelId: number) {
+  /**
+   * List the hosts under a label, but only when that label belongs to `ownerId`.
+   * Label ids are shared by every tenant on this FleetDM instance, so a stored
+   * id alone does not prove ownership. Our labels are named after the member or
+   * organization they were created for; any other label yields no hosts.
+   */
+  async getHostsByLabel({
+    labelId,
+    ownerId,
+  }: {
+    labelId: number;
+    ownerId: string;
+  }) {
     try {
+      const label = await this.findLabel(labelId);
+      if (!label) {
+        this.logger.warn(`FleetDM label ${labelId} does not exist; ignoring it`);
+        return { hosts: [] };
+      }
+      if (label.name !== ownerId) {
+        this.logger.warn(
+          `FleetDM label ${labelId} does not belong to ${ownerId}; ignoring it`,
+        );
+        return { hosts: [] };
+      }
       const response = await this.fleetInstance.get(`/labels/${labelId}/hosts`);
       return response.data;
     } catch (error) {
       this.logger.error(`Failed to get hosts for label ${labelId}:`, error);
       throw new Error(`Failed to fetch hosts for label ${labelId}`);
+    }
+  }
+
+  /**
+   * FleetDM answers 404 for a label id it does not have, so a stale stored id
+   * resolves to null instead of an error: a missing label owns no hosts.
+   */
+  private async findLabel(labelId: number): Promise<{ name?: string } | null> {
+    try {
+      const response = await this.fleetInstance.get(`/labels/${labelId}`);
+      return response.data?.label ?? {};
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) {
+        return null;
+      }
+      throw error;
     }
   }
 
@@ -101,16 +140,26 @@ export class FleetService {
   /**
    * Remove all hosts from FleetDM that belong to a specific label
    * @param fleetDmLabelId - The FleetDM label ID
+   * @param ownerId - The member or organization the label must belong to
    * @returns Promise with deletion results
    */
-  async removeHostsByLabel(fleetDmLabelId: number): Promise<{
+  async removeHostsByLabel({
+    fleetDmLabelId,
+    ownerId,
+  }: {
+    fleetDmLabelId: number;
+    ownerId: string;
+  }): Promise<{
     deletedCount: number;
     failedCount: number;
     hostIds: number[];
   }> {
     try {
       // Get all hosts for this label
-      const labelHosts = await this.getHostsByLabel(fleetDmLabelId);
+      const labelHosts = await this.getHostsByLabel({
+        labelId: fleetDmLabelId,
+        ownerId,
+      });
 
       if (!labelHosts.hosts || labelHosts.hosts.length === 0) {
         this.logger.log(`No hosts found for label ${fleetDmLabelId}`);

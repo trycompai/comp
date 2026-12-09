@@ -12,7 +12,10 @@ jest.mock('@trycompai/auth', () => ({
   statement: {
     app: ['read'],
   },
-  BUILT_IN_ROLE_PERMISSIONS: {},
+  BUILT_IN_ROLE_PERMISSIONS: {
+    owner: { app: ['read'], organization: ['read', 'update'] },
+    auditor: { app: ['read'], organization: ['read'] },
+  },
 }));
 
 const mockFindMany = jest.fn();
@@ -40,7 +43,7 @@ describe('AuditLogController', () => {
     memberId: 'mem_1',
     isApiKey: false,
     isPlatformAdmin: false,
-    userRoles: null,
+    userRoles: ['owner'],
   };
 
   beforeEach(async () => {
@@ -85,8 +88,8 @@ describe('AuditLogController', () => {
               role: true,
             },
           },
-          member: true,
-          organization: true,
+          member: { select: { id: true, role: true } },
+          organization: { select: { id: true, name: true } },
         },
         orderBy: [{ timestamp: 'desc' }, { id: 'desc' }],
         take: 50,
@@ -351,6 +354,37 @@ describe('AuditLogController', () => {
         total: 0,
         authType: 'api-key',
       });
+    });
+  });
+
+  describe('row content of unreadable resources', () => {
+    it('hides the description and payload of rows the caller cannot read', async () => {
+      mockFindMany.mockResolvedValue([
+        {
+          id: 'log_1',
+          entityType: 'trust',
+          description: 'Access request denied for lead@prospect.example',
+          data: {
+            method: 'POST',
+            resource: 'trust',
+            changes: { reason: { previous: null, current: 'Competitor' } },
+          },
+        },
+      ]);
+
+      const result = await controller.getAuditLogs('org_1', {
+        ...mockAuthContext,
+        userRoles: ['auditor'],
+      });
+
+      expect(result.data).toEqual([
+        {
+          id: 'log_1',
+          entityType: 'trust',
+          description: null,
+          data: { method: 'POST', resource: 'trust' },
+        },
+      ]);
     });
   });
 });

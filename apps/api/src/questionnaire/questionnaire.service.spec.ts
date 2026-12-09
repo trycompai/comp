@@ -76,6 +76,7 @@ import {
   saveGeneratedAnswer,
 } from './utils/questionnaire-storage';
 import { generateExportFile } from './utils/export-generator';
+import type { ExportQuestionnaireDto } from './dto/export-questionnaire.dto';
 
 const mockDb = db as jest.Mocked<typeof db>;
 
@@ -96,6 +97,63 @@ describe('QuestionnaireService', () => {
     service = module.get<QuestionnaireService>(QuestionnaireService);
 
     jest.clearAllMocks();
+  });
+
+  describe('autoAnswerAndExport retrieval audience', () => {
+    const { extractContentFromFile } = jest.requireMock(
+      './utils/content-extractor',
+    );
+    const { parseQuestionsAndAnswers } = jest.requireMock(
+      './utils/question-parser',
+    );
+    const { generateAnswerWithRAGBatch } = jest.requireMock(
+      '@/trigger/questionnaire/answer-question-helpers',
+    );
+
+    const run = async (
+      source?: 'internal' | 'external',
+      retrieval?: { audience: 'internal' | 'external' },
+    ) => {
+      extractContentFromFile.mockResolvedValue('content');
+      parseQuestionsAndAnswers.mockResolvedValue([
+        { question: 'Where do we ship certificates?', answer: null },
+      ]);
+      generateAnswerWithRAGBatch.mockResolvedValue([
+        { answer: 'A', sources: [] },
+      ]);
+      (generateExportFile as jest.Mock).mockResolvedValue({
+        filename: 'q.csv',
+        fileBuffer: Buffer.from('x'),
+        mimeType: 'text/csv',
+      });
+      const dto: ExportQuestionnaireDto = {
+        organizationId: 'org_123',
+        fileData: '',
+        fileType: 'text/csv',
+        format: 'csv',
+        source,
+      };
+      await service.autoAnswerAndExport(dto, retrieval);
+      return generateAnswerWithRAGBatch.mock.calls[0];
+    };
+
+    it('restricts token (external) answers to external-facing sources', async () => {
+      const [, orgId, retrieval] = await run('external', {
+        audience: 'external',
+      });
+      expect(orgId).toBe('org_123');
+      expect(retrieval).toEqual({ audience: 'external' });
+    });
+
+    it('keeps full retrieval for internal answers', async () => {
+      const [, , retrieval] = await run();
+      expect(retrieval).toEqual({ audience: 'internal' });
+    });
+
+    it('keeps full retrieval for a member upload labelled external', async () => {
+      const [, , retrieval] = await run('external');
+      expect(retrieval).toEqual({ audience: 'internal' });
+    });
   });
 
   describe('findAll', () => {

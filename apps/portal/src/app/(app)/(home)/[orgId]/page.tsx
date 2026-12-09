@@ -1,5 +1,6 @@
 import { auth } from '@/app/lib/auth';
 import { getFleetInstance } from '@/utils/fleet';
+import { getOwnedLabelHosts } from '@/utils/fleet-label-hosts';
 import type { FleetPolicyResult, Member } from '@db';
 import { db } from '@db/server';
 import { PageHeader, PageLayout } from '@trycompai/design-system';
@@ -107,8 +108,11 @@ const getFleetPolicies = async (
   try {
     const fleet = await getFleetInstance();
 
-    const deviceResponse = await fleet.get(`/labels/${deviceLabelId}/hosts`);
-    const device: Host | undefined = deviceResponse.data.hosts[0];
+    const [device] = await getOwnedLabelHosts<Host>({
+      fleet,
+      labelId: deviceLabelId,
+      ownerId: member.id,
+    });
 
     if (!device) {
       return { fleetPolicies: [], device: null };

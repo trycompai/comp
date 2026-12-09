@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@db/server";
 import { validateMemberAndOrg } from "../download-agent/utils";
 import { getFleetInstance } from "@/utils/fleet";
+import { getOwnedLabelHosts } from "@/utils/fleet-label-hosts";
 import { FleetPolicy, Host } from "@/app/(app)/(home)/[orgId]/types";
 import { APP_AWS_ORG_ASSETS_BUCKET, s3Client, getSignedUrl } from "@/utils/s3";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
@@ -39,8 +40,12 @@ export async function GET(req: NextRequest) {
 
     const fleet = await getFleetInstance();
 
-    const deviceResponse = await fleet.get(`/labels/${deviceLabelId}/hosts`);
-    const device: Host | undefined = deviceResponse.data.hosts[0]; // There should only be one device per label.
+    // There should only be one device per label.
+    const [device] = await getOwnedLabelHosts<Host>({
+      fleet,
+      labelId: deviceLabelId,
+      ownerId: member.id,
+    });
 
     if (!device) {
       return NextResponse.json({ fleetPolicies: [], device: null });

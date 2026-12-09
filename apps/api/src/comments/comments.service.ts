@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { db } from '@db';
 import { AttachmentsService } from '../attachments/attachments.service';
+import type { AuthContext } from '../auth/types';
+import { canModerateComments } from './comment-moderation';
 import {
   AttachmentResponseDto,
   CommentResponseDto,
@@ -319,12 +321,14 @@ export class CommentsService {
   }
 
   /**
-   * Update a comment
+   * Update a comment. Author only. `authorId` is the author identity of the
+   * credential (see credentialAuthorId); a body field or service-token header
+   * naming the author does not count.
    */
   async updateComment(
     organizationId: string,
     commentId: string,
-    userId: string,
+    authorId: string | undefined,
     content: string,
     contextUrl?: string,
   ): Promise<CommentResponseDto> {
@@ -348,8 +352,8 @@ export class CommentsService {
         throw new BadRequestException('Comment not found or access denied');
       }
 
-      // Verify user is the author or has admin privileges
-      if (existingComment.author.userId !== userId) {
+      const userId = authorId;
+      if (!userId || existingComment.author.userId !== userId) {
         throw new BadRequestException('You can only edit your own comments');
       }
 
@@ -372,7 +376,7 @@ export class CommentsService {
       );
 
       // Notify only newly mentioned users on update (avoid re-notifying on typo edits)
-      if (content && userId) {
+      if (content) {
         const previousMentioned = new Set(
           extractMentionedUserIds(existingComment.content),
         );
@@ -425,7 +429,8 @@ export class CommentsService {
   async deleteComment(
     organizationId: string,
     commentId: string,
-    userId: string,
+    authorId: string | undefined,
+    authContext: AuthContext,
   ): Promise<void> {
     try {
       // Get comment and verify ownership/permissions
@@ -447,8 +452,8 @@ export class CommentsService {
         throw new BadRequestException('Comment not found or access denied');
       }
 
-      // Verify user is the author or has admin privileges
-      if (existingComment.author.userId !== userId) {
+      const isAuthor = !!authorId && existingComment.author.userId === authorId;
+      if (!isAuthor && !canModerateComments(authContext)) {
         throw new BadRequestException('You can only delete your own comments');
       }
 

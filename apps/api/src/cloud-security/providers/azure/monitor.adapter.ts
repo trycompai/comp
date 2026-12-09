@@ -1,6 +1,7 @@
 import type { SecurityFinding } from '../../cloud-security.service';
 import type { AzureServiceAdapter } from './azure-service-adapter';
 import { fetchAllPages } from './azure-service-adapter';
+import { fetchArm } from './azure-arm-url';
 
 interface ActivityLogAlert {
   id: string;
@@ -143,15 +144,10 @@ export class MonitorAdapter implements AzureServiceAdapter {
 
     // Check 2: Subscription-level diagnostic settings
     try {
-      const response = await fetch(
-        `${baseUrl}/subscriptions/${subscriptionId}/providers/Microsoft.Insights/diagnosticSettings?api-version=2021-05-01-preview`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        },
-      );
+      const response = await fetchArm({
+        accessToken,
+        url: `${baseUrl}/subscriptions/${subscriptionId}/providers/Microsoft.Insights/diagnosticSettings?api-version=2021-05-01-preview`,
+      });
 
       if (response.ok) {
         const data = (await response.json()) as { value: DiagnosticSetting[] };

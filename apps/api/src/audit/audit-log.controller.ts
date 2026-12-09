@@ -7,6 +7,7 @@ import { PermissionGuard } from '../auth/permission.guard';
 import { RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthContext as AuthContextType } from '../auth/types';
 import { MAX_AUDIT_LOG_OFFSET } from './audit-log.pagination';
+import { withoutUnreadablePayload } from './audit-log.query';
 
 @ApiTags('Audit Logs')
 @Controller({ path: 'audit-logs', version: '1' })
@@ -98,8 +99,8 @@ export class AuditLogController {
               role: true,
             },
           },
-          member: true,
-          organization: true,
+          member: { select: { id: true, role: true } },
+          organization: { select: { id: true, name: true } },
         },
         orderBy: [{ timestamp: 'desc' }, { id: 'desc' }],
         take: parsedTake,
@@ -115,7 +116,8 @@ export class AuditLogController {
     const total = Math.min(rawTotal, MAX_AUDIT_LOG_OFFSET);
 
     return {
-      data: logs,
+      // Row content is shown only for resources the caller may read.
+      data: await withoutUnreadablePayload({ logs, authContext }),
       total,
       authType: authContext.authType,
       ...(authContext.userId && {
