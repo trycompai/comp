@@ -1,3 +1,9 @@
+import {
+  canonicalResearchOrigin,
+  tenantVendorDataBlock,
+  vendorSlugFromDomain,
+} from './research-input';
+
 /**
  * Builds the Firecrawl Agent prompt for core vendor risk research.
  *
@@ -7,16 +13,23 @@
  * if that happens, the Agent should still return the URL so the
  * downstream `deepScrapeTrustPortal` orchestrator can handle SPA
  * rendering via scrape actions.
+ *
+ * The vendor name is customer-typed, so it only appears inside the delimited
+ * data block, and research starts from the canonical origin.
  */
 export function buildFirecrawlAgentPrompt(params: {
   vendorName: string;
   vendorWebsite: string;
   vendorDomain: string;
 }): string {
-  const { vendorName, vendorWebsite, vendorDomain } = params;
-  const vendorSlug = vendorName.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const { vendorName, vendorDomain } = params;
+  const vendorWebsite =
+    canonicalResearchOrigin(params.vendorWebsite) ?? `https://${vendorDomain}`;
+  const vendorSlug = vendorSlugFromDomain(vendorDomain);
 
-  return `You are researching the security posture of "${vendorName}" (${vendorWebsite}).
+  return `You are researching the security posture of the vendor at ${vendorWebsite}.
+
+${tenantVendorDataBlock({ vendorName, vendorOrigin: vendorWebsite })}
 
 # Primary goal
 Return a trust_center_url whenever the vendor has ANY trust, security, or compliance page — even if you cannot extract certification details from it. A downstream system will deep-scrape the URL you return. Your job is to FIND the URL reliably; extracting certifications yourself is a bonus, not a requirement.

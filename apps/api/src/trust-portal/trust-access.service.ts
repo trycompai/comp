@@ -7,6 +7,12 @@ import {
 import { db } from '@db';
 import { randomBytes } from 'crypto';
 import { extractComplianceBadges } from './cert-badge-mapper';
+import { pickSharedAssessmentRow } from '../vendors/vendor-assessment-source';
+import { isUrlTiedToVendor } from '../trigger/vendor/vendor-risk-assessment/research-input';
+import {
+  extractVendorDomain,
+  TRUSTED_PORTAL_DOMAINS,
+} from '../trigger/vendor/vendor-risk-assessment/url-validation';
 import {
   ApproveAccessRequestDto,
   CreateAccessRequestDto,
@@ -2530,6 +2536,7 @@ export class TrustAccessService {
         website: true,
         logoUrl: true,
         complianceBadges: true,
+        riskAssessmentData: true,
       },
     });
 
@@ -2544,27 +2551,28 @@ export class TrustAccessService {
           where: { website: { in: websiteList } },
           select: {
             website: true,
+            approved: true,
             riskAssessmentData: true,
           },
         })
       : [];
 
-    // Create a map for quick lookup
     const globalVendorMap = new Map(
-      globalVendors.map((gv) => [gv.website, gv.riskAssessmentData]),
+      globalVendors.map((gv) => [gv.website, gv]),
     );
 
-    // Enrich vendors with trust portal URL and compliance badges from GlobalVendors
-    return vendors.map((vendor) => {
+    return vendors.map(({ riskAssessmentData: ownData, ...vendor }) => {
       // Default to original website URL
       let trustPortalUrl: string | null = vendor.website;
       let badges = vendor.complianceBadges;
 
-      // Enrich from GlobalVendors riskAssessmentData
       if (vendor.website) {
-        const riskData = globalVendorMap.get(vendor.website);
+        const shared = globalVendorMap.get(vendor.website);
+        const riskData =
+          ownData ?? pickSharedAssessmentRow(shared ? [shared] : [])?.riskAssessmentData;
         if (riskData && typeof riskData === 'object' && riskData !== null) {
           const parsed = riskData as Record<string, unknown>;
+          const vendorDomain = extractVendorDomain(vendor.website);
 
           // Extract trust portal URL
           const links = parsed.links;
@@ -2574,7 +2582,13 @@ export class TrustAccessService {
               firstLink &&
               typeof firstLink === 'object' &&
               'url' in firstLink &&
-              typeof firstLink.url === 'string'
+              typeof firstLink.url === 'string' &&
+              vendorDomain &&
+              isUrlTiedToVendor({
+                url: firstLink.url,
+                vendorDomain,
+                portalDomains: TRUSTED_PORTAL_DOMAINS,
+              })
             ) {
               trustPortalUrl = firstLink.url;
             }
