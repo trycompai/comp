@@ -51,6 +51,7 @@ jest.mock('@db', () => {
         groupBy: jest.fn(),
         update: jest.fn(),
         create: jest.fn(),
+        delete: jest.fn(),
       },
       evidenceFormSetting: {
         findMany: jest.fn(),
@@ -67,6 +68,7 @@ type MockDb = {
     groupBy: jest.Mock;
     update: jest.Mock;
     create: jest.Mock;
+    delete: jest.Mock;
   };
   evidenceFormSetting: {
     findMany: jest.Mock;
@@ -259,6 +261,96 @@ describe('EvidenceFormsService', () => {
     });
   });
 
+  describe('permission-guarded access (no role-token checks)', () => {
+    const customRoleSession: AuthContext = {
+      ...authContext,
+      userRoles: ['risk-owner'],
+    };
+    const evidenceApiKey: AuthContext = {
+      organizationId: 'org_123',
+      authType: 'api-key',
+      isApiKey: true,
+      isPlatformAdmin: false,
+      userRoles: null,
+      apiKeyScopes: ['evidence:create', 'evidence:delete'],
+    };
+
+    it.each([
+      ['a custom-role session', customRoleSession],
+      ['an evidence-scoped API key', evidenceApiKey],
+    ])('deletes a submission for %s', async (_label, ctx) => {
+      mockedDb.evidenceSubmission.findFirst.mockResolvedValue({ id: 'sub_1' });
+      mockedDb.evidenceSubmission.delete.mockResolvedValue({ id: 'sub_1' });
+
+      await expect(
+        service.deleteSubmission({
+          organizationId: 'org_123',
+          authContext: ctx,
+          formType: 'meeting',
+          submissionId: 'sub_1',
+        }),
+      ).resolves.toEqual({ success: true, id: 'sub_1' });
+      expect(mockedDb.evidenceSubmission.delete).toHaveBeenCalledWith({
+        where: { id: 'sub_1' },
+      });
+    });
+
+    it('submits a company form for an API key, attributed to the acting user', async () => {
+      mockedDb.evidenceSubmission.create.mockResolvedValue({
+        id: 'sub_api',
+        formType: 'meeting',
+        submittedBy: null,
+      });
+
+      await service.submitForm({
+        organizationId: 'org_123',
+        formType: 'meeting',
+        payload: {
+          submissionDate: '2026-01-01T00:00:00.000Z',
+          attendees: 'Board members',
+          date: '2026-01-01',
+          meetingMinutes: 'Discussed Q1 roadmap',
+          meetingMinutesApprovedBy: 'CEO',
+          approvedDate: '2026-01-02',
+        },
+        authContext: evidenceApiKey,
+        actingUserId: 'usr_owner',
+      });
+
+      expect(assertCanSubmitMock).toHaveBeenCalledWith(
+        expect.objectContaining({ authContext: evidenceApiKey }),
+      );
+      expect(mockedDb.evidenceSubmission.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ submittedById: 'usr_owner' }),
+        }),
+      );
+    });
+
+    it('uploads a companion file for an API key', async () => {
+      (attachmentsServiceMock.uploadToS3 as jest.Mock).mockResolvedValue(
+        'org_123/attachments/evidence-forms/meeting/key-a.pdf',
+      );
+      getPresignedDownloadUrlMock.mockResolvedValue('https://signed/file');
+
+      await expect(
+        service.uploadFile({
+          organizationId: 'org_123',
+          authContext: evidenceApiKey,
+          payload: {
+            formType: 'meeting',
+            fileName: 'a.pdf',
+            fileType: 'application/pdf',
+            fileData: Buffer.from('%PDF-1.4 x').toString('base64'),
+          },
+        }),
+      ).resolves.toMatchObject({ fileName: 'a.pdf' });
+      expect(assertCanSubmitMock).toHaveBeenCalledWith(
+        expect.objectContaining({ authContext: evidenceApiKey }),
+      );
+    });
+  });
+
   describe('submitForm', () => {
     const accessRequestPayload = {
       submissionDate: '2026-01-01T00:00:00.000Z',
@@ -282,6 +374,7 @@ describe('EvidenceFormsService', () => {
           formType: 'board-meeting',
           payload: {},
           authContext,
+          actingUserId: 'usr_reviewer',
         }),
       ).rejects.toThrow(ForbiddenException);
       expect(assertCanSubmitMock).toHaveBeenCalledWith({
@@ -309,6 +402,7 @@ describe('EvidenceFormsService', () => {
         formType: 'access-request',
         payload: accessRequestPayload,
         authContext,
+        actingUserId: 'usr_reviewer',
       });
 
       expect(
@@ -348,6 +442,7 @@ describe('EvidenceFormsService', () => {
         formType: 'meeting',
         payload: meetingPayload,
         authContext,
+        actingUserId: 'usr_reviewer',
       });
 
       expect(
@@ -379,6 +474,7 @@ describe('EvidenceFormsService', () => {
               'org_999/attachments/evidence-forms/penetration-test/evil.pdf',
             ),
             authContext,
+            actingUserId: 'usr_reviewer',
           }),
         ).rejects.toThrow(
           'Submitted file does not belong to this organization',
@@ -408,6 +504,7 @@ describe('EvidenceFormsService', () => {
             formType: 'penetration-test',
             payload: pentestPayload(fileKey),
             authContext,
+            actingUserId: 'usr_reviewer',
           }),
         ).resolves.toMatchObject({ id: 'sub_pentest_1' });
       });

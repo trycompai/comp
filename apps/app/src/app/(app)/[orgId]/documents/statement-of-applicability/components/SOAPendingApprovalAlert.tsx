@@ -10,6 +10,7 @@ interface SOAPendingApprovalAlertProps {
   currentMemberId?: string | null;
   approverId?: string | null;
   canCurrentUserApprove: boolean;
+  isApproverIneligible?: boolean;
   isApproving: boolean;
   isDeclining: boolean;
   onApprove: () => void;
@@ -23,6 +24,7 @@ export function SOAPendingApprovalAlert({
   currentMemberId,
   approverId,
   canCurrentUserApprove,
+  isApproverIneligible = false,
   isApproving,
   isDeclining,
   onApprove,
@@ -63,6 +65,9 @@ export function SOAPendingApprovalAlert({
           </span>
           .
         </div>
+        {isApproverIneligible && (
+          <div>The selected approver is not an owner or admin. Select an owner or admin to approve this document.</div>
+        )}
         {canCurrentUserApprove &&
           ' Please review the details and approve or decline the document.'}
         {canCurrentUserApprove && (

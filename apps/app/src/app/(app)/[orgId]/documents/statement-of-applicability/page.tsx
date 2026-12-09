@@ -129,7 +129,7 @@ export default async function StatementOfApplicabilityPage({
         );
 
         const isPendingApproval = document.status === 'needs_review';
-        const canCurrentUserApprove = isPendingApproval && approverId === currentMember?.id;
+        const canCurrentUserApprove = isPendingApproval && canApprove && approverId === currentMember?.id;
 
         const ownerAdminMembers = people
           .filter(

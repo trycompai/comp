@@ -27,6 +27,7 @@ jest.mock('../auth/hybrid-auth.guard', () => ({
 jest.mock('../auth/permission.guard', () => ({
   PermissionGuard: class PermissionGuard {},
   PERMISSIONS_KEY: 'required_permissions',
+  ANY_PERMISSION_KEY: 'any_of_permissions',
 }));
 
 jest.mock('@trycompai/auth', () => ({
@@ -298,16 +299,79 @@ describe('EvidenceFormsController', () => {
   });
 
   describe('submitForm', () => {
+    it.each(['submitForm', 'uploadFile'] as const)(
+      '%s accepts portal:update or evidence:create',
+      (method) => {
+        const anyOf = Reflect.getMetadata(
+          'any_of_permissions',
+          EvidenceFormsController.prototype[method],
+        );
+        expect(anyOf).toEqual([
+          { resource: 'portal', actions: ['update'] },
+          { resource: 'evidence', actions: ['create'] },
+        ]);
+      },
+    );
+
+    it('attributes an API key submission to the resolved acting user', async () => {
+      mockService.submitForm.mockResolvedValue({ id: 'sub_api' });
+      mockActingUser.resolve.mockResolvedValue({
+        userId: 'owner_user',
+        source: 'org-owner-fallback',
+      });
+      const apiKeyContext: AuthContextType = {
+        organizationId: 'org_1',
+        authType: 'api-key',
+        isApiKey: true,
+        isPlatformAdmin: false,
+        userRoles: null,
+        apiKeyScopes: ['evidence:create'],
+      };
+      const req = {} as AuthenticatedRequest;
+
+      await controller.submitForm('org_1', apiKeyContext, 'meeting', {}, req);
+
+      expect(service.submitForm).toHaveBeenCalledWith({
+        organizationId: 'org_1',
+        formType: 'meeting',
+        payload: {},
+        authContext: apiKeyContext,
+        actingUserId: 'owner_user',
+      });
+    });
+
+    it('rejects upload when no acting user can be resolved', async () => {
+      mockActingUser.resolve.mockResolvedValue({
+        userId: null,
+        source: 'org-owner-fallback',
+      });
+
+      await expect(
+        controller.uploadFile(
+          'org_1',
+          mockAuthContext,
+          {},
+          {} as AuthenticatedRequest,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(service.uploadFile).not.toHaveBeenCalled();
+    });
+
     it('should call service.submitForm with correct params', async () => {
       const body = { field1: 'value1' };
       const mockResult = { id: 'sub_new' };
       mockService.submitForm.mockResolvedValue(mockResult);
+      mockActingUser.resolve.mockResolvedValue({
+        userId: 'user_1',
+        source: 'session',
+      });
 
       const result = await controller.submitForm(
         'org_1',
         mockAuthContext,
         'security-awareness',
         body,
+        {} as AuthenticatedRequest,
       );
 
       expect(result).toEqual(mockResult);
@@ -316,6 +380,7 @@ describe('EvidenceFormsController', () => {
         formType: 'security-awareness',
         payload: body,
         authContext: mockAuthContext,
+        actingUserId: 'user_1',
       });
     });
   });
@@ -418,11 +483,16 @@ describe('EvidenceFormsController', () => {
       const body = { fileName: 'test.pdf', contentType: 'application/pdf' };
       const mockResult = { uploadUrl: 'https://s3.example.com/upload' };
       mockService.uploadFile.mockResolvedValue(mockResult);
+      mockActingUser.resolve.mockResolvedValue({
+        userId: 'user_1',
+        source: 'session',
+      });
 
       const result = await controller.uploadFile(
         'org_1',
         mockAuthContext,
         body,
+        {} as AuthenticatedRequest,
       );
 
       expect(result).toEqual(mockResult);

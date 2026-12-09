@@ -22,7 +22,7 @@ export function toPortalPolicyView({
     displayFormat: policy.displayFormat,
     updatedAt: policy.updatedAt,
     content: version ? version.content : policy.content,
-    pdfUrl: version?.pdfUrl ?? policy.pdfUrl,
+    pdfUrl: version ? version.pdfUrl : policy.pdfUrl,
     versionId: version?.id ?? null,
     isAccepted: policy.signedBy.includes(memberId),
   };

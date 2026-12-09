@@ -29,6 +29,7 @@ describe('toPortalPolicyView', () => {
     expect(view.content).toEqual([{ text: 'Published version' }]);
     expect(view.isAccepted).toBe(true);
     expect(view.versionId).toBe('pv_1');
+    expect(view.pdfUrl).toBeNull();
     expect(json).not.toContain('Old policy-level content');
     expect(json).not.toContain('mem_other');
     expect(json).not.toContain('signedBy');
@@ -41,6 +42,7 @@ describe('toPortalPolicyView', () => {
     });
     expect(view.content).toEqual([{ text: 'Old policy-level content' }]);
     expect(view.isAccepted).toBe(false);
+    expect(view.pdfUrl).toBe('policy.pdf');
   });
 });
 
