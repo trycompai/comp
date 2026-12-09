@@ -16,8 +16,13 @@ import {
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 
+/** Control detail returns task summaries; description comes only with task:read. */
+export type ControlTaskSummary = Pick<Task, 'id' | 'title' | 'status'> & {
+  description?: string | null;
+};
+
 interface TasksTableProps {
-  tasks: Task[];
+  tasks: ControlTaskSummary[];
   orgId: string;
 }
 
@@ -34,7 +39,7 @@ export function TasksTable({ tasks, orgId }: TasksTableProps) {
       (task) =>
         task.id.toLowerCase().includes(searchLower) ||
         task.title.toLowerCase().includes(searchLower) ||
-        task.description.toLowerCase().includes(searchLower),
+        (task.description ?? '').toLowerCase().includes(searchLower),
     );
   }, [tasks, searchTerm]);
 
@@ -100,9 +105,9 @@ export function TasksTable({ tasks, orgId }: TasksTableProps) {
                 <TableCell>
                   <span
                     className="block max-w-[420px] truncate text-sm"
-                    title={task.description}
+                    title={task.description ?? undefined}
                   >
-                    {task.description}
+                    {task.description ?? ''}
                   </span>
                 </TableCell>
                 <TableCell>

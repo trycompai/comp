@@ -11,17 +11,11 @@ import { GetRisksQueryDto } from './dto/get-risks-query.dto';
 import { UpdateRiskDto } from './dto/update-risk.dto';
 import { resolveStrategyDescriptionUpdate } from './strategy-descriptions';
 
+import { ASSIGNEE_DISPLAY_SELECT } from './assignee-display-select';
+
 export interface PaginatedRisksResult {
   data: Prisma.RiskGetPayload<{
-    include: {
-      assignee: {
-        include: {
-          user: {
-            select: { id: true; name: true; email: true; image: true };
-          };
-        };
-      };
-    };
+    include: { assignee: { select: typeof ASSIGNEE_DISPLAY_SELECT } };
   }>[];
   totalCount: number;
   page: number;
@@ -89,18 +83,7 @@ export class RisksService {
           take: perPage,
           orderBy: { [sort]: sortDirection },
           include: {
-            assignee: {
-              include: {
-                user: {
-                  select: {
-                    id: true,
-                    name: true,
-                    email: true,
-                    image: true,
-                  },
-                },
-              },
-            },
+            assignee: { select: ASSIGNEE_DISPLAY_SELECT },
             // Linked task statuses are needed by the table to compute the
             // current (interpolated) severity score so the badge reflects
             // treatment progress, not just inherent risk.
@@ -134,11 +117,7 @@ export class RisksService {
           organizationId,
         },
         include: {
-          assignee: {
-            include: {
-              user: true,
-            },
-          },
+          assignee: { select: ASSIGNEE_DISPLAY_SELECT },
           tasks: {
             select: {
               id: true,

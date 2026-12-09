@@ -33,6 +33,7 @@ import { PermissionGuard } from '../auth/permission.guard';
 import { RequirePermission } from '../auth/require-permission.decorator';
 import { AuthContext } from '../auth/auth-context.decorator';
 import type { AuthContext as AuthContextType } from '../auth/types';
+import { callerHasPermission } from '../attachments/caller-permission';
 import { RolesService } from '../roles/roles.service';
 import { FindingsService } from './findings.service';
 import { CreateFindingDto } from './dto/create-finding.dto';
@@ -252,7 +253,7 @@ export class FindingsController {
       throw new BadRequestException('User ID is required');
     }
 
-    const [isPlatformAdmin, member, permissions] = await Promise.all([
+    const [isPlatformAdmin, member, canCreateFindings] = await Promise.all([
       this.checkPlatformAdmin(authContext.userId),
       db.member.findFirst({
         where: {
@@ -261,10 +262,12 @@ export class FindingsController {
           deactivated: false,
         },
       }),
-      this.rolesService.resolvePermissions(
-        authContext.organizationId,
-        authContext.userRoles || [],
-      ),
+      // Scopes for API keys and service tokens, roles for sessions and MCP.
+      callerHasPermission({
+        authContext,
+        resource: 'finding',
+        action: 'create',
+      }),
     ]);
 
     if (!member) {
@@ -272,8 +275,6 @@ export class FindingsController {
         'User is not a member of this organization',
       );
     }
-
-    const canCreateFindings = permissions.finding?.includes('create') ?? false;
 
     return await this.findingsService.update(
       authContext.organizationId,

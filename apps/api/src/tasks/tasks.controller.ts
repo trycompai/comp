@@ -25,6 +25,7 @@ import {
 } from '@nestjs/swagger';
 import { TaskFrequency, TaskStatus } from '@db';
 import { AttachmentsService } from '../attachments/attachments.service';
+import { callerHasPermission } from '../attachments/caller-permission';
 import { UploadAttachmentDto } from '../attachments/upload-attachment.dto';
 import { AuthContext, OrganizationId } from '../auth/auth-context.decorator';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
@@ -1149,7 +1150,8 @@ export class TasksController {
   @RequirePermission('task', 'read')
   @ApiOperation({
     summary: 'Get task attachments',
-    description: 'Retrieve all attachments for a specific task',
+    description:
+      'List the attachments of a task. downloadUrl is included only for callers with evidence:read; others get metadata only.',
   })
   @ApiParam({
     name: 'taskId',
@@ -1209,11 +1211,25 @@ export class TasksController {
     },
   })
   async getTaskAttachments(
-    @OrganizationId() organizationId: string,
+    @AuthContext() authContext: AuthContextType,
     @Param('taskId') taskId: string,
-  ): Promise<AttachmentResponseDto[]> {
+  ): Promise<Omit<AttachmentResponseDto, 'downloadUrl'>[]> {
+    const { organizationId } = authContext;
     // Verify task access
     await this.tasksService.verifyTaskAccess(organizationId, taskId);
+
+    const canReadEvidence = await callerHasPermission({
+      authContext,
+      resource: 'evidence',
+      action: 'read',
+    });
+    if (!canReadEvidence) {
+      return this.attachmentsService.getAttachmentMetadata(
+        organizationId,
+        taskId,
+        AttachmentEntityType.task,
+      );
+    }
 
     return await this.attachmentsService.getAttachments(
       organizationId,

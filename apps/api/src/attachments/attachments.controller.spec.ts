@@ -12,6 +12,11 @@ jest.mock('@trycompai/auth', () => ({
   BUILT_IN_ROLE_PERMISSIONS: {},
 }));
 
+jest.mock('./attachment-access', () => ({
+  assertCanUploadAttachment: jest.fn().mockResolvedValue(undefined),
+  assertCanReadAttachment: jest.fn().mockResolvedValue(undefined),
+}));
+
 import { AttachmentEntityType, AttachmentType } from '@db';
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -197,7 +202,7 @@ describe('AttachmentsController', () => {
       );
 
       const result = await controller.getAttachmentDownloadUrl(
-        'org_123',
+        { organizationId: 'org_123' } as AuthContextType,
         'att_abc123',
       );
 
@@ -214,7 +219,10 @@ describe('AttachmentsController', () => {
       );
 
       await expect(
-        controller.getAttachmentDownloadUrl('org_123', 'att_invalid'),
+        controller.getAttachmentDownloadUrl(
+          { organizationId: 'org_123' } as AuthContextType,
+          'att_invalid',
+        ),
       ).rejects.toThrow('Attachment not found');
     });
   });

@@ -13,6 +13,7 @@ import {
   computeFrameworkComplianceScore,
 } from './frameworks-scores.helper';
 import { upsertOrgFrameworkStructure } from './frameworks-upsert.helper';
+import { frameworkTaskSummarySelect } from './frameworks-task-summary';
 import { createTimelinesForFrameworks } from './frameworks-timeline.helper';
 import { TimelinesService } from '../timelines/timelines.service';
 import type { FrameworkManifest } from './framework-versioning/manifest.types';
@@ -386,12 +387,7 @@ export class FrameworksService {
           archivedAt: null,
           frameworkControlLinks: { some: { frameworkInstanceId } },
         },
-        include: {
-          frameworkControlLinks: {
-            where: { frameworkInstanceId },
-            include: { control: true },
-          },
-        },
+        select: frameworkTaskSummarySelect(frameworkInstanceId),
       }),
       db.requirementMap.findMany({
         where: { frameworkInstanceId, archivedAt: null },
@@ -667,9 +663,13 @@ export class FrameworksService {
     return { count: result.count };
   }
 
-  async getScores(organizationId: string, userId?: string) {
+  async getScores(
+    organizationId: string,
+    userId?: string,
+    { canReadFindings = false }: { canReadFindings?: boolean } = {},
+  ) {
     const [scores, currentMember] = await Promise.all([
-      getOverviewScores(organizationId),
+      getOverviewScores(organizationId, { canReadFindings }),
       userId ? getCurrentMember(organizationId, userId) : Promise.resolve(null),
     ]);
 
@@ -891,12 +891,7 @@ export class FrameworksService {
           archivedAt: null,
           frameworkControlLinks: { some: { frameworkInstanceId } },
         },
-        include: {
-          frameworkControlLinks: {
-            where: { frameworkInstanceId },
-            include: { control: true },
-          },
-        },
+        select: frameworkTaskSummarySelect(frameworkInstanceId),
       }),
       this.getNotRelevantFormTypes(organizationId),
     ]);

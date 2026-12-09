@@ -432,4 +432,58 @@ describe('frameworks-scores.helper', () => {
       mockDb.employeeTrainingVideoCompletion.findMany,
     ).not.toHaveBeenCalled();
   });
+
+  describe('related rows under framework:read', () => {
+    beforeEach(() => {
+      (mockDb.member.findMany as jest.Mock).mockResolvedValue([]);
+      mockFilterComplianceMembers.mockResolvedValue([]);
+      (mockDb.organization.findUnique as jest.Mock).mockResolvedValue({});
+      (mockDb.policy.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'pol_1',
+          name: 'Draft',
+          status: 'draft',
+          content: [{ secret: true }],
+          draftContent: [{ secret: true }],
+          isRequiredToSign: false,
+          isArchived: false,
+          signedBy: [],
+        },
+      ]);
+      (mockDb.task.findMany as jest.Mock).mockResolvedValue([
+        { id: 'tsk_1', title: 'Todo', status: 'todo' },
+      ]);
+      (mockDb.finding.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'fnd_1',
+          content: 'secret',
+          revisionNote: 'secret',
+          evidenceFormType: null,
+          evidenceSubmission: null,
+        },
+      ]);
+    });
+
+    it('returns policy and task summaries only and no findings', async () => {
+      const scores = await getOverviewScores('org_1');
+
+      expect(scores.policies.unpublishedPolicies).toEqual([
+        { id: 'pol_1', name: 'Draft', status: 'draft' },
+      ]);
+      expect(scores.policies.draftPolicies).toEqual([
+        { id: 'pol_1', name: 'Draft', status: 'draft' },
+      ]);
+      expect(scores.tasks.incompleteTasks).toHaveLength(1);
+      expect(
+        (mockDb.task.findMany as jest.Mock).mock.calls[0][0].select,
+      ).toEqual({ id: true, title: true, status: true });
+      expect(scores.findings).toEqual([]);
+      expect(mockDb.finding.findMany).not.toHaveBeenCalled();
+    });
+
+    it('returns findings to callers with finding:read', async () => {
+      const scores = await getOverviewScores('org_1', { canReadFindings: true });
+      expect(scores.findings).toHaveLength(1);
+    });
+  });
 });

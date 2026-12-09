@@ -23,6 +23,7 @@ import { RequirePermission } from '../auth/require-permission.decorator';
 import { SkipOrgCheck } from '../auth/skip-org-check.decorator';
 import { AuthContext, OrganizationId } from '../auth/auth-context.decorator';
 import type { AuthContext as AuthContextType } from '../auth/types';
+import { callerHasPermission } from '../attachments/caller-permission';
 import { canReadCustomFrameworks } from './custom-framework-access';
 import { FrameworksService } from './frameworks.service';
 import { AddFrameworksDto } from './dto/add-frameworks.dto';
@@ -82,12 +83,25 @@ export class FrameworksController {
 
   @Get('scores')
   @RequirePermission('framework', 'read')
-  @ApiOperation({ summary: 'Get overview compliance scores' })
+  @ApiOperation({
+    summary: 'Get overview compliance scores',
+    description:
+      'Get overview scores: policy, task, people and document counts with policy and task summaries. Findings are included only for callers with finding:read.',
+  })
   async getScores(
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
   ) {
-    return this.frameworksService.getScores(organizationId, authContext.userId);
+    const canReadFindings = await callerHasPermission({
+      authContext,
+      resource: 'finding',
+      action: 'read',
+    });
+    return this.frameworksService.getScores(
+      organizationId,
+      authContext.userId,
+      { canReadFindings },
+    );
   }
 
   @Get('update-statuses')

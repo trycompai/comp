@@ -56,6 +56,27 @@ const controlInclude = {
   },
 } satisfies Prisma.ControlInclude;
 
+/** Linked policies on control detail: summary only, never content. */
+const linkedPolicySelect = {
+  id: true,
+  name: true,
+  status: true,
+  createdAt: true,
+} satisfies Prisma.PolicySelect;
+
+/** Linked tasks on control detail: summary, plus description with task:read. */
+const linkedTaskSelect = (canReadTasks: boolean) =>
+  ({
+    id: true,
+    title: true,
+    status: true,
+    description: canReadTasks,
+  }) satisfies Prisma.TaskSelect;
+
+export interface FindControlOptions {
+  canReadTasks?: boolean;
+}
+
 @Injectable()
 export class ControlsService {
   async findAll(
@@ -101,16 +122,25 @@ export class ControlsService {
     controlId: string,
     organizationId: string,
     frameworkInstanceId?: string,
+    { canReadTasks = false }: FindControlOptions = {},
   ) {
     if (frameworkInstanceId) {
-      return this.findOneForFramework(controlId, organizationId, frameworkInstanceId);
+      return this.findOneForFramework(controlId, organizationId, frameworkInstanceId, {
+        canReadTasks,
+      });
     }
 
     const control = await db.control.findUnique({
       where: { id: controlId, organizationId },
       include: {
-        policies: { where: { archivedAt: null, isArchived: false } },
-        tasks: { where: { archivedAt: null } },
+        policies: {
+          where: { archivedAt: null, isArchived: false },
+          select: linkedPolicySelect,
+        },
+        tasks: {
+          where: { archivedAt: null },
+          select: linkedTaskSelect(canReadTasks),
+        },
         controlDocumentTypes: true,
         requirementsMapped: {
           where: { archivedAt: null },
@@ -208,28 +238,33 @@ export class ControlsService {
     controlId: string,
     organizationId: string,
     frameworkInstanceId: string,
+    { canReadTasks }: Required<FindControlOptions>,
   ) {
     const fi = await this.ensureFrameworkInstance(frameworkInstanceId, organizationId);
     const isCustomFramework = fi.customFrameworkId !== null;
+    const taskSelect = linkedTaskSelect(canReadTasks);
     const control = await db.control.findUnique({
       where: { id: controlId, organizationId },
       include: {
-        policies: { where: { archivedAt: null, isArchived: false } },
-        tasks: { where: { archivedAt: null } },
+        policies: {
+          where: { archivedAt: null, isArchived: false },
+          select: linkedPolicySelect,
+        },
+        tasks: { where: { archivedAt: null }, select: taskSelect },
         controlDocumentTypes: true,
         frameworkPolicyLinks: {
           where: {
             frameworkInstanceId,
             policy: { archivedAt: null, isArchived: false },
           },
-          include: { policy: true },
+          include: { policy: { select: linkedPolicySelect } },
         },
         frameworkTaskLinks: {
           where: {
             frameworkInstanceId,
             task: { archivedAt: null },
           },
-          include: { task: true },
+          include: { task: { select: taskSelect } },
         },
         frameworkDocumentLinks: {
           where: { frameworkInstanceId },
