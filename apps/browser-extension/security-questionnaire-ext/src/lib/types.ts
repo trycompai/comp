@@ -122,6 +122,8 @@ export interface DomainConfirmationRequest {
 export interface InsertAnswerRequest {
   fieldId: string;
   answer: string;
+  /** Question the answer was approved for; the content script re-checks it. */
+  question?: string;
 }
 
 export interface BatchProgressItem {

@@ -89,8 +89,20 @@ ENV NEXT_PUBLIC_BETTER_AUTH_URL=$NEXT_PUBLIC_BETTER_AUTH_URL \
     NEXT_OUTPUT_STANDALONE=true \
     NODE_OPTIONS=--max_old_space_size=6144
 
-# Build the app
-RUN cd apps/app && SKIP_ENV_VALIDATION=true bun run build:docker
+# Build the app. Next.js inlines NEXT_PUBLIC_* values at build time, so only
+# those lines of apps/app/.env are given to the build, from a BuildKit secret.
+# Next.js parses them itself with its usual precedence, and the file and any
+# env file in the standalone output are removed in this same step, so no
+# layer holds them. Containers get their env at runtime (env_file).
+RUN --mount=type=secret,id=app_env,required=false \
+    cd apps/app; \
+    if [ -f /run/secrets/app_env ]; then \
+      grep -E '^NEXT_PUBLIC_[A-Za-z0-9_]+=' /run/secrets/app_env > .env.production.local || true; \
+    fi; \
+    SKIP_ENV_VALIDATION=true bun run build:docker; status=$?; \
+    rm -f .env.production.local; \
+    find .next/standalone -name '.env*' ! -name '*.example' -exec rm -rf {} +; \
+    exit $status
 
 # =============================================================================
 # STAGE 4: App Production
@@ -132,8 +144,16 @@ ENV NEXT_PUBLIC_BETTER_AUTH_URL=$NEXT_PUBLIC_BETTER_AUTH_URL \
     NEXT_OUTPUT_STANDALONE=true \
     NODE_OPTIONS=--max_old_space_size=6144
 
-# Build the portal
-RUN cd apps/portal && SKIP_ENV_VALIDATION=true bun run build:docker
+# Build the portal (NEXT_PUBLIC_* lines only, removed in the same step, as for the app)
+RUN --mount=type=secret,id=portal_env,required=false \
+    cd apps/portal; \
+    if [ -f /run/secrets/portal_env ]; then \
+      grep -E '^NEXT_PUBLIC_[A-Za-z0-9_]+=' /run/secrets/portal_env > .env.production.local || true; \
+    fi; \
+    SKIP_ENV_VALIDATION=true bun run build:docker; status=$?; \
+    rm -f .env.production.local; \
+    find .next/standalone -name '.env*' ! -name '*.example' -exec rm -rf {} +; \
+    exit $status
 
 # =============================================================================
 # STAGE 6: Portal Production

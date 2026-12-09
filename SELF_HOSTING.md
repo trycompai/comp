@@ -17,6 +17,8 @@ Docker uses **separate env files** (not a root `.env`):
 | `apps/app/.env` | app |
 | `apps/portal/.env` | portal |
 
+These files never go into an image. Containers get them at runtime through `env_file`; the build reads only the `NEXT_PUBLIC_*` lines of the app and portal files, as BuildKit secrets.
+
 ### Minimal Required Environment
 
 For a functional deployment:

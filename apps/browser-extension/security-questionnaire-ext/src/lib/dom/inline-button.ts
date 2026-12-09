@@ -3,6 +3,8 @@ import { compMarkSvg } from '../brand';
 export type InlineButtonState = 'idle' | 'busy' | 'inserted';
 
 const clickHandlers = new WeakMap<HTMLElement, () => void>();
+// Closed roots, so page script cannot reach the button through `shadowRoot`.
+const shadowRoots = new WeakMap<HTMLElement, ShadowRoot>();
 
 export function createInlineButtonHost(params: {
   fieldId: string;
@@ -12,7 +14,7 @@ export function createInlineButtonHost(params: {
   const host = document.createElement('span');
   host.dataset.compSqRoot = 'true';
   host.setAttribute(params.buttonAttribute, params.fieldId);
-  host.attachShadow({ mode: 'open' });
+  shadowRoots.set(host, host.attachShadow({ mode: 'closed' }));
   clickHandlers.set(host, params.onClick);
   setInlineButtonState(host, 'idle');
   return host;
@@ -22,14 +24,16 @@ export function setInlineButtonState(
   host: HTMLElement | null,
   state: InlineButtonState,
 ): void {
-  if (!host?.shadowRoot) return;
+  if (!host) return;
+  const shadowRoot = shadowRoots.get(host);
+  if (!shadowRoot) return;
   const label =
     state === 'busy'
       ? 'Drafting answer from Comp AI'
       : state === 'inserted'
         ? 'Answer inserted by Comp AI'
         : 'Generate answer with Comp AI';
-  host.shadowRoot.innerHTML = `
+  shadowRoot.innerHTML = `
     <style>
       :host {
         color: #111827;
@@ -101,6 +105,9 @@ export function setInlineButtonState(
   `;
   const handleClick = clickHandlers.get(host);
   if (handleClick) {
-    host.shadowRoot.querySelector('button')?.addEventListener('click', handleClick);
+    shadowRoot.querySelector('button')?.addEventListener('click', (event) => {
+      if (!event.isTrusted) return;
+      handleClick();
+    });
   }
 }

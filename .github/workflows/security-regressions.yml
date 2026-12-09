@@ -144,7 +144,9 @@ jobs:
           src/tasks/task-notifier.service.spec.ts
           src/task-management/task-item-mention-notifier.service.spec.ts
           src/notifications/check-unsubscribe.spec.ts
-          src/trigger/integration-platform/run-org-integration-checks.spec.ts --runInBand
+          src/trigger/integration-platform/run-org-integration-checks.spec.ts
+          src/admin-feature-flags
+          src/notifications/novu-subscriber.spec.ts --runInBand
       - name: Apply every migration to an empty database
         working-directory: packages/db
         run: bunx prisma migrate deploy
@@ -201,6 +203,11 @@ jobs:
           src/lib/ai-rate-limit.test.ts
           'src/app/(app)/[orgId]/policies/[policyId]/editor/tools/policy-tools.test.ts'
           src/components/ai-elements/message.test.tsx
+          src/app/posthog.test.ts
+          src/components/notifications/notification-bell.test.tsx
+          src/instrumentation-client.test.ts
+          'src/app/(app)/[orgId]/settings/api-keys/components/table/CreateApiKeySheet.test.tsx'
+          'src/app/(app)/[orgId]/settings/secrets/components/table/SecretsTable.test.tsx'
       - name: Integration check outbound destination regressions
         working-directory: packages/integration-platform
         run: bun test src/runtime/__tests__/outbound-policy.test.ts src/runtime/__tests__/allowed-private-networks.test.ts src/runtime/__tests__/check-context.test.ts
@@ -231,6 +238,17 @@ jobs:
       - name: Device agent reporting consent regressions
         working-directory: packages/device-agent
         run: bunx vitest run src/main/auth.spec.ts src/main/store.spec.ts
+      - name: Device agent packaging hardening regressions
+        working-directory: packages/device-agent
+        run: bunx vitest run src/packaging-hardening.spec.ts
+      - name: Questionnaire extension decision and insert scope regressions
+        working-directory: apps/browser-extension/security-questionnaire-ext
+        run: >-
+          bunx vitest run --environment jsdom
+          src/lib/background/insert-scope.test.ts
+          src/lib/background/handlers-sender.test.ts
+          src/lib/dom/visible-decision.test.ts
+          src/lib/dom/attribute-lookup.test.ts
       - name: Install standalone MCP dependencies
         working-directory: apps/mcp-server
         run: |

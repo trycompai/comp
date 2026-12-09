@@ -1,0 +1,16 @@
+/// Per-organization feature flag override set by a platform admin. Server-side
+/// flag checks read this table instead of PostHog group properties, which any
+/// holder of the public PostHog project key can write.
+model OrganizationFeatureFlag {
+  id             String   @id @default(dbgenerated("generate_prefixed_cuid('off'::text)"))
+  organizationId String   @map("organization_id")
+  flagKey        String   @map("flag_key")
+  enabled        Boolean
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, flagKey])
+  @@map("organization_feature_flag")
+}

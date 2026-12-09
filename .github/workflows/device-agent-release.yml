@@ -139,6 +139,11 @@ jobs:
           AUTO_UPDATE_URL: ${{ needs.detect-version.outputs.auto_update_url }}
         run: bun run package:mac
 
+      - name: Verify Electron fuses
+        run: |
+          node scripts/electron-fuses.js verify "release/mac/Comp AI Device Agent.app"
+          node scripts/electron-fuses.js verify "release/mac-arm64/Comp AI Device Agent.app"
+
       - name: Upload macOS artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -194,6 +199,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AUTO_UPDATE_URL: ${{ needs.detect-version.outputs.auto_update_url }}
         run: bun run package:win
+
+      - name: Verify Electron fuses
+        shell: bash
+        run: node scripts/electron-fuses.js verify "release/win-unpacked/Comp AI Device Agent.exe"
 
       - name: Setup Java for CodeSignTool
         uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
@@ -354,6 +363,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AUTO_UPDATE_URL: ${{ needs.detect-version.outputs.auto_update_url }}
         run: bun run package:linux
+
+      - name: Verify Electron fuses
+        run: node scripts/electron-fuses.js verify release/linux-unpacked/comp-ai-device-agent
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

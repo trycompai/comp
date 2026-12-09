@@ -158,7 +158,9 @@ export function CreateApiKeySheet({ open, onOpenChange }: CreateApiKeySheetProps
         </Text>
         <div className="relative w-full">
           <div className="overflow-hidden rounded-md bg-muted p-3 pr-10">
-            <code className="break-all text-sm">{createdApiKey}</code>
+            <code className="break-all text-sm" data-sentry-mask>
+              {createdApiKey}
+            </code>
           </div>
           <Button
             variant="ghost"

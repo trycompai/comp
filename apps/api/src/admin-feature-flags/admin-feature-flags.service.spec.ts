@@ -3,6 +3,17 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { AdminFeatureFlagsService } from './admin-feature-flags.service';
 import { PostHogService } from './posthog.service';
 
+const mockFindMany = jest.fn();
+const mockUpsert = jest.fn();
+jest.mock('@db', () => ({
+  db: {
+    organizationFeatureFlag: {
+      findMany: (...args: unknown[]) => mockFindMany(...args),
+      upsert: (...args: unknown[]) => mockUpsert(...args),
+    },
+  },
+}));
+
 const originalEnv = { ...process.env };
 
 describe('AdminFeatureFlagsService', () => {
@@ -18,6 +29,8 @@ describe('AdminFeatureFlagsService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockFindMany.mockResolvedValue([]);
+    mockUpsert.mockResolvedValue({});
     process.env.POSTHOG_PERSONAL_API_KEY = 'phx_test';
     process.env.POSTHOG_PROJECT_ID = '123';
     process.env.POSTHOG_HOST = 'https://us.posthog.com';
@@ -81,13 +94,17 @@ describe('AdminFeatureFlagsService', () => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('treats a multivariate variant string as enabled', async () => {
+    it('takes enabled from the database rows, not PostHog evaluation', async () => {
       const client = mockClient();
       client.getAllFlags.mockResolvedValue({
-        'exp-flag': 'variant-a',
-        'off-flag': false,
+        'exp-flag': false,
+        'off-flag': true,
       });
       posthog.getClient.mockReturnValue(client);
+      mockFindMany.mockResolvedValue([
+        { flagKey: 'exp-flag', enabled: true },
+        { flagKey: 'off-flag', enabled: false },
+      ]);
 
       fetchSpy.mockResolvedValue(
         new Response(
@@ -112,15 +129,42 @@ describe('AdminFeatureFlagsService', () => {
   });
 
   describe('setFlagForOrganization', () => {
-    it('throws BadRequest when PostHog is not configured', async () => {
-      posthog.getClient.mockReturnValue(null);
+    it('throws BadRequest when flagKey is empty', async () => {
       await expect(
         service.setFlagForOrganization({
           orgId: 'org_1',
-          flagKey: 'f',
+          flagKey: '',
           enabled: true,
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('stores the flag in the database when PostHog is not configured', async () => {
+      posthog.getClient.mockReturnValue(null);
+      const result = await service.setFlagForOrganization({
+        orgId: 'org_1',
+        flagKey: 'f',
+        enabled: true,
+      });
+      expect(mockUpsert).toHaveBeenCalledWith({
+        where: { organizationId_flagKey: { organizationId: 'org_1', flagKey: 'f' } },
+        create: { organizationId: 'org_1', flagKey: 'f', enabled: true },
+        update: { enabled: true },
+      });
+      expect(result).toEqual({ key: 'f', enabled: true });
+    });
+
+    it('still succeeds when the PostHog sync fails', async () => {
+      const client = mockClient();
+      client.flush.mockRejectedValue(new Error('down'));
+      posthog.getClient.mockReturnValue(client);
+      const result = await service.setFlagForOrganization({
+        orgId: 'org_1',
+        flagKey: 'f',
+        enabled: false,
+      });
+      expect(mockUpsert).toHaveBeenCalled();
+      expect(result).toEqual({ key: 'f', enabled: false });
     });
 
     it('calls groupIdentify + flush with the flag key as a group property', async () => {

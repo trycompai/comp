@@ -13,6 +13,7 @@ import type { BackgroundResponse } from '../messaging';
 import { ensureActiveOrganization } from './auth';
 import { insertAnswersWithGoogleSheetsApi } from './google-sheets-api';
 import { loadTabQueue, saveTabQueue } from './queue-store';
+import { requireTabInQueueScope } from './tab-scope';
 
 const UPDATE_MESSAGE = 'comp:queue-updated';
 
@@ -21,7 +22,8 @@ export async function prepareSheetPaste(
   itemId?: string,
 ): Promise<BackgroundResponse> {
   const queue = await requireSheetQueue(tabId);
-  const confirmation = await getInsertConfirmation(queue);
+  const host = await requireTabInQueueScope({ tabId, queue });
+  const confirmation = await getInsertConfirmation({ queue, host });
   if (confirmation) return { ok: false, confirmation };
 
   const requests = getSheetInsertRequests({ queue, itemId });
@@ -39,7 +41,8 @@ export async function insertSheetAnswersWithApi(
   itemId?: string,
 ): Promise<BackgroundResponse> {
   const queue = await requireSheetQueue(tabId);
-  const confirmation = await getInsertConfirmation(queue);
+  const host = await requireTabInQueueScope({ tabId, queue });
+  const confirmation = await getInsertConfirmation({ queue, host });
   if (confirmation) return { ok: false, confirmation };
 
   const requests = getSheetInsertRequests({ queue, itemId });
@@ -81,12 +84,14 @@ async function requireSheetQueue(tabId: number): Promise<TabQuestionQueue> {
   return queue;
 }
 
-async function getInsertConfirmation(
-  queue: TabQuestionQueue,
-): Promise<DomainConfirmationRequest | null> {
+async function getInsertConfirmation(params: {
+  queue: TabQuestionQueue;
+  host: string;
+}): Promise<DomainConfirmationRequest | null> {
+  const { host } = params;
   const auth = await ensureActiveOrganization();
   const confirmed = await isDomainConfirmed({
-    host: queue.host,
+    host,
     organizationId: auth.selectedOrganizationId,
   });
   if (confirmed) return null;
@@ -95,7 +100,7 @@ async function getInsertConfirmation(
     (entry) => entry.id === auth.selectedOrganizationId,
   );
   return {
-    host: queue.host,
+    host,
     organizationId: auth.selectedOrganizationId,
     organizationName: org?.name ?? 'selected organization',
   };
