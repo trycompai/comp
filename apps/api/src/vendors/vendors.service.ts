@@ -13,6 +13,10 @@ import type { TriggerVendorRiskAssessmentVendorDto } from './dto/trigger-vendor-
 import { resolveTaskCreatorAndAssignee } from '../trigger/vendor/vendor-risk-assessment/assignee';
 import { resolveStrategyDescriptionUpdate } from '../risks/strategy-descriptions';
 import { isMemberOrgParticipant } from '../utils/org-participation';
+import {
+  resolveVendorAssessment,
+  withoutUnreviewedAssessment,
+} from './vendor-assessment-source';
 
 const normalizeWebsite = (
   website: string | null | undefined,
@@ -92,7 +96,7 @@ export class VendorsService {
       orderBy: { company_name: 'asc' },
     });
 
-    return { vendors };
+    return { vendors: vendors.map(withoutUnreviewedAssessment) };
   }
 
   async findAllByOrganization(organizationId: string) {
@@ -173,43 +177,30 @@ export class VendorsService {
 
       // Fetch risk assessment from GlobalVendors if vendor has a website
       const domain = extractDomain(vendor.website);
-      let globalVendorData: {
-        website: string;
-        riskAssessmentData: Prisma.JsonValue;
-        riskAssessmentVersion: string | null;
-        riskAssessmentUpdatedAt: Date | null;
-      } | null = null;
-
-      if (domain) {
-        const duplicates = await db.globalVendors.findMany({
-          where: {
-            website: {
-              contains: domain,
+      const sharedRows = domain
+        ? await db.globalVendors.findMany({
+            where: {
+              website: {
+                contains: domain,
+              },
             },
-          },
-          select: {
-            website: true,
-            riskAssessmentData: true,
-            riskAssessmentVersion: true,
-            riskAssessmentUpdatedAt: true,
-          },
-          orderBy: [{ riskAssessmentUpdatedAt: 'desc' }, { createdAt: 'desc' }],
-        });
+            select: {
+              website: true,
+              approved: true,
+              riskAssessmentData: true,
+              riskAssessmentVersion: true,
+              riskAssessmentUpdatedAt: true,
+            },
+            orderBy: [
+              { riskAssessmentUpdatedAt: 'desc' },
+              { createdAt: 'desc' },
+            ],
+          })
+        : [];
 
-        // Prefer record WITH risk assessment data (most recent)
-        globalVendorData =
-          duplicates.find((gv) => gv.riskAssessmentData !== null) ??
-          duplicates[0] ??
-          null;
-      }
-
-      // Merge GlobalVendors risk assessment data into response
       const vendorWithRiskAssessment = {
         ...vendor,
-        riskAssessmentData: globalVendorData?.riskAssessmentData ?? null,
-        riskAssessmentVersion: globalVendorData?.riskAssessmentVersion ?? null,
-        riskAssessmentUpdatedAt:
-          globalVendorData?.riskAssessmentUpdatedAt ?? null,
+        ...resolveVendorAssessment({ vendor, sharedRows }),
       };
 
       this.logger.log(`Retrieved vendor: ${vendor.name} (${id})`);
