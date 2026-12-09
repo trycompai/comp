@@ -190,7 +190,7 @@ describe('TrustAccessService getPublicVendors compliance badges (CS-688)', () =>
     expect(result[0].complianceBadges).toEqual([]);
   });
 
-  it('keeps the stored badges when there is no derivable cert data', async () => {
+  it('drops stored badges that no own or reviewed assessment backs', async () => {
     mockDb.vendor.findMany.mockResolvedValue([
       {
         id: 'vnd_x',
@@ -199,14 +199,42 @@ describe('TrustAccessService getPublicVendors compliance badges (CS-688)', () =>
         website: 'x.com',
         logoUrl: null,
         complianceBadges: [{ type: 'soc2', verified: true }],
+        riskAssessmentData: null,
       },
     ]);
     mockDb.globalVendors.findMany.mockResolvedValue([]);
 
     const result = await service.getPublicVendors('capawesome');
-    const types = result[0].complianceBadges.map((b) => b.type);
 
-    expect(types).toEqual(['soc2']);
+    expect(result[0].complianceBadges).toEqual([]);
+  });
+
+  it('derives badges from an approved shared row, not the stored value', async () => {
+    mockDb.vendor.findMany.mockResolvedValue([
+      {
+        id: 'vnd_y',
+        name: 'Y',
+        description: null,
+        website: 'y.com',
+        logoUrl: null,
+        complianceBadges: [{ type: 'hipaa', verified: true }],
+        riskAssessmentData: null,
+      },
+    ]);
+    mockDb.globalVendors.findMany.mockResolvedValue([
+      {
+        website: 'y.com',
+        approved: true,
+        tenantSubmitted: false,
+        riskAssessmentData: {
+          certifications: [{ type: 'SOC 2', status: 'verified' }],
+        },
+      },
+    ]);
+
+    const result = await service.getPublicVendors('capawesome');
+
+    expect(result[0].complianceBadges.map((b) => b.type)).toEqual(['soc2']);
   });
 });
 

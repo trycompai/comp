@@ -23,12 +23,13 @@ const mockDb = db as unknown as {
 };
 
 describe('TrustAccessService grant reads (trust:read)', () => {
+  type Deps = ConstructorParameters<typeof TrustAccessService>;
   const service = new TrustAccessService(
-    {} as any,
-    {} as any,
-    {} as any,
-    {} as any,
-    {} as any,
+    {} as Deps[0],
+    {} as Deps[1],
+    {} as Deps[2],
+    {} as Deps[3],
+    {} as Deps[4],
   );
 
   beforeEach(() => {

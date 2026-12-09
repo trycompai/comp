@@ -2566,7 +2566,10 @@ export class TrustAccessService {
     return vendors.map(({ riskAssessmentData: ownData, ...vendor }) => {
       // Default to original website URL
       let trustPortalUrl: string | null = vendor.website;
-      let badges = vendor.complianceBadges;
+      // Public badges come only from the org's own assessment or a reviewed
+      // shared row. Stored complianceBadges may hold values copied from
+      // unreviewed tenant research, and nothing marks a badge as org-set.
+      let badges: unknown = [];
 
       if (vendor.website) {
         const shared = globalVendorMap.get(vendor.website);
@@ -2596,15 +2599,7 @@ export class TrustAccessService {
             }
           }
 
-          // Prefer badges freshly derived from the vendor's verified
-          // certifications so the public Trust Centre always matches the admin
-          // Vendors tab, rather than trusting a possibly-stale stored
-          // complianceBadges value (CS-688). Fall back to the stored value only
-          // when there is nothing to derive.
-          const derivedBadges = extractComplianceBadges(parsed);
-          if (derivedBadges.length > 0) {
-            badges = derivedBadges;
-          }
+          badges = extractComplianceBadges(parsed);
         }
       }
       return {

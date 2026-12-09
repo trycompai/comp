@@ -15,7 +15,7 @@ import { useCallback, useState } from 'react';
 import type { DeviceWithChecks, FleetPolicy, Host } from '../../devices/types';
 import type { BackgroundCheckBillingStatus, BackgroundCheckRecord } from './backgroundCheckTypes';
 import { EmployeeBackgroundCheck } from './EmployeeBackgroundCheck';
-import { EmployeeDetails } from './EmployeeDetails';
+import { EmployeeDetails, type EmployeeNameChange } from './EmployeeDetails';
 import { EmployeeDevice } from './EmployeeDevice';
 import { EmployeePageHeader } from './EmployeePageHeader';
 import { EmployeeAccess } from './EmployeeAccess';
@@ -46,6 +46,7 @@ interface EmployeeProps {
   fleetPolicies: FleetPolicy[];
   host: Host;
   canEdit: boolean;
+  nameChange?: EmployeeNameChange;
   organization: Pick<Organization, 'id' | 'securityTrainingStepEnabled' | 'deviceAgentStepEnabled'>;
   memberDevice: DeviceWithChecks | null;
   orgId: string;
@@ -64,6 +65,7 @@ export function Employee({
   fleetPolicies,
   host,
   canEdit,
+  nameChange,
   organization,
   memberDevice,
   orgId,
@@ -165,7 +167,7 @@ export function Employee({
             {employee.offboardDate && <TabsTrigger value="offboarding">Offboarding</TabsTrigger>}
           </TabsList>
           <TabsContent value="details">
-            <EmployeeDetails employee={employee} canEdit={canEdit} />
+            <EmployeeDetails employee={employee} canEdit={canEdit} nameChange={nameChange} />
           </TabsContent>
           {policies && (
             <TabsContent value="policies">

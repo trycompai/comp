@@ -42,6 +42,7 @@ import { UploadAttachmentDto } from '../attachments/upload-attachment.dto';
 import { AttachmentEntityType } from '@db';
 import { PeopleService } from './people.service';
 import { toMemberActor } from './utils/role-authorization';
+import { describeMemberNameChange } from './utils/member-name-change';
 import { PeopleInviteService } from './people-invite.service';
 import { PeopleAccessService } from './people-access.service';
 import { GET_ALL_PEOPLE_RESPONSES } from './schemas/get-all-people.responses';
@@ -381,9 +382,15 @@ export class PeopleController {
     @AuthContext() authContext: AuthContextType,
   ) {
     const person = await this.peopleService.findById(memberId, organizationId);
+    const nameChange = await describeMemberNameChange({
+      organizationId,
+      targetMember: person,
+      actor: toMemberActor(authContext),
+    });
 
     return {
       ...person,
+      ...nameChange,
       authType: authContext.authType,
       ...(authContext.userId &&
         authContext.userEmail && {

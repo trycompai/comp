@@ -184,6 +184,7 @@ export async function executeBrowserEvidence({
   };
   let stagehand: Stagehand | null = null;
   let currentStage: BrowserAutomationFailureStage = 'session';
+  let stopHostGuard: (() => Promise<void>) | null = null;
 
   try {
     log('session', 'Initializing Stagehand session.');
@@ -263,6 +264,8 @@ export async function executeBrowserEvidence({
       stagehand: activeStagehand,
       allowedHosts,
     });
+    // Stays active through capture and evaluation; stopped in the outer finally.
+    stopHostGuard = hostGuard.stop;
     // Follow the agent across tabs while it works (test/watched runs only).
     const stopFollowing = onLiveView
       ? startLiveViewFollower({
@@ -298,7 +301,6 @@ export async function executeBrowserEvidence({
       }
     } finally {
       stopFollowing();
-      await hostGuard.stop();
     }
     const [blockedUrl] = hostGuard.violations();
     if (blockedUrl !== undefined) throw new EvidenceHostViolationError(blockedUrl);
@@ -378,6 +380,10 @@ export async function executeBrowserEvidence({
       instruction: input.instruction,
       logs,
     });
+    const [lateBlockedUrl] = hostGuard.violations();
+    if (lateBlockedUrl !== undefined) {
+      throw new EvidenceHostViolationError(lateBlockedUrl);
+    }
 
     if (!evaluation.success) {
       return {
@@ -412,6 +418,7 @@ export async function executeBrowserEvidence({
     logger.error('Failed to execute browser evidence run', err);
     return toExecutionFailure({ classified, logs });
   } finally {
+    if (stopHostGuard) await stopHostGuard();
     if (stagehand) {
       await sessions.safeCloseStagehand(stagehand);
     }

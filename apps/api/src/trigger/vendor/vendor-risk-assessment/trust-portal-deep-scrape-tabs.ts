@@ -2,6 +2,7 @@ import { logger } from '@trigger.dev/sdk';
 import { anthropic } from '@ai-sdk/anthropic';
 import { generateObject } from 'ai';
 import { z } from 'zod';
+import { tenantVendorDataBlock } from './research-input';
 
 /**
  * Some trust portals are SPAs whose sidebar items are buttons/divs without
@@ -24,7 +25,7 @@ const tabSchema = z.object({
     .default([]),
 });
 
-function buildPrompt(args: {
+export function buildPrompt(args: {
   vendorName: string;
   initialMarkdown: string;
 }): string {
@@ -32,7 +33,7 @@ function buildPrompt(args: {
 
 Some trust portals are single-page apps where sidebar/tab items don't have real href URLs — they're buttons that reveal additional security/compliance content when clicked. Your job is to identify those sidebar/tab labels so a downstream scraper can programmatically click each one.
 
-Vendor: ${args.vendorName}
+${tenantVendorDataBlock({ vendorName: args.vendorName })}
 
 Include labels that:
 - Look like sidebar/tab nav items (typically 1-4 words, e.g. "Cloud Security", "NDAA Compliance", "Corporate Security", "Certifications", "Reports", "Data Centers", "Subprocessors", "Bug Bounty Program", "Advisory Bulletins", "Overview", "Policies").

@@ -1,14 +1,30 @@
 type Stagehand = import('@browserbasehq/stagehand').Stagehand;
 type GuardedPage = ReturnType<Stagehand['context']['pages']>[number];
+interface GuardSession {
+  send(method: string, params?: object): Promise<unknown>;
+  on(event: string, handler: (event: RequestPausedEvent) => void): void;
+  off(event: string, handler: (event: RequestPausedEvent) => void): void;
+}
 
 interface RequestPausedEvent {
   requestId: string;
   frameId: string;
+  resourceType?: string;
   request: { url: string };
 }
 
-const GUARD_POLL_MS = 250;
+interface AttachedToTargetEvent {
+  sessionId: string;
+  targetInfo: { targetId: string; type: string };
+}
+
 const NON_NETWORK_PAGES = new Set(['about:blank', '']);
+const GUARDED_TARGET_TYPES = new Set(['page', 'iframe']);
+const DOCUMENT_PATTERN = {
+  urlPattern: '*',
+  resourceType: 'Document',
+  requestStage: 'Request',
+};
 
 /** Thrown when an evidence run reached, or tried to reach, a host outside the
  *  connection's site. The run is failed instead of captured. */
@@ -75,11 +91,15 @@ export function isAllowedEvidenceUrl({
 }
 
 /**
- * Confines the browser to the allowed hosts while the agent runs. Every tab's
- * top-level document requests are intercepted over CDP and failed when they
- * leave the allowed hosts (links, redirects, form posts). A tab that still
- * shows another host (opened before its interception was installed) is closed.
- * Every refusal is recorded so the caller fails the run.
+ * Confines the browser to the allowed hosts until `stop` is called. Every
+ * document request (top-level navigations, redirects, form submissions, popups
+ * and child frames) is intercepted over CDP and failed when it leaves the
+ * allowed hosts. New tabs and out-of-process frames are paused at start by
+ * Stagehand's auto-attach (`waitForDebuggerOnStart`); interception is enabled
+ * on them synchronously from `Target.attachedToTarget`, so it is queued before
+ * Stagehand resumes the target and before its first request. A refused
+ * top-level navigation is recorded so the caller fails the run. Sub-resource
+ * requests (scripts, images, XHR/fetch) are not intercepted.
  */
 export async function startEvidenceHostGuard({
   stagehand,
@@ -89,7 +109,9 @@ export async function startEvidenceHostGuard({
   allowedHosts: string[];
 }): Promise<{ stop: () => Promise<void>; violations: () => string[] }> {
   const violations: string[] = [];
-  const guarded = new Map<GuardedPage, () => Promise<void>>();
+  const undos: Array<() => Promise<void>> = [];
+  const guardedSessions = new Set<GuardSession>();
+  const conn = stagehand.context.conn;
   let stopped = false;
 
   const isAllowed = (url: string) => isAllowedEvidenceUrl({ url, allowedHosts });
@@ -97,66 +119,76 @@ export async function startEvidenceHostGuard({
     if (!violations.includes(url)) violations.push(url);
   };
 
-  const guardPage = async (page: GuardedPage) => {
-    if (guarded.has(page)) return;
-    const session = page.getSessionForFrame(page.mainFrameId());
+  /** Registers the handler and sends Fetch.enable synchronously, so the
+   *  command is queued before anything else is sent on the session. */
+  const guardSession = ({
+    session,
+    topFrameId,
+  }: {
+    session: GuardSession;
+    topFrameId: string | null;
+  }): Promise<unknown> => {
+    if (guardedSessions.has(session)) return Promise.resolve();
+    guardedSessions.add(session);
     const handler = (event: RequestPausedEvent) => {
-      const isTopLevel = event.frameId === page.mainFrameId();
-      if (!isTopLevel || isAllowed(event.request.url)) {
+      if (!stopped && !isAllowed(event.request.url)) {
+        if (topFrameId !== null && event.frameId === topFrameId) {
+          record(event.request.url);
+        }
         void session
-          .send('Fetch.continueRequest', { requestId: event.requestId })
+          .send('Fetch.failRequest', {
+            requestId: event.requestId,
+            errorReason: 'BlockedByClient',
+          })
           .catch(() => undefined);
         return;
       }
-      record(event.request.url);
       void session
-        .send('Fetch.failRequest', {
-          requestId: event.requestId,
-          errorReason: 'BlockedByClient',
-        })
+        .send('Fetch.continueRequest', { requestId: event.requestId })
         .catch(() => undefined);
     };
-    guarded.set(page, async () => {
+    session.on('Fetch.requestPaused', handler);
+    undos.push(async () => {
       session.off('Fetch.requestPaused', handler);
       await session.send('Fetch.disable').catch(() => undefined);
     });
-    session.on('Fetch.requestPaused', handler);
-    await session.send('Fetch.enable', {
-      patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Request' }],
-    });
+    return session.send('Fetch.enable', { patterns: [DOCUMENT_PATTERN] });
   };
 
-  const tick = async (strict = false) => {
-    for (const page of stagehand.context.pages()) {
-      if (stopped) return;
-      const url = page.url();
-      if (!isAllowed(url)) {
-        record(url);
-        await page.close().catch(() => undefined);
-        continue;
-      }
-      const install = guardPage(page);
-      await (strict ? install : install.catch(() => undefined));
-    }
+  const onAttached = (event: AttachedToTargetEvent) => {
+    if (stopped) return;
+    if (!GUARDED_TARGET_TYPES.has(event.targetInfo.type)) return;
+    const session = conn.getSession(event.sessionId);
+    if (!session) return;
+    // A page target's main frame id is its target id; every frame of an
+    // iframe target is a child frame.
+    const topFrameId =
+      event.targetInfo.type === 'page' ? event.targetInfo.targetId : null;
+    void guardSession({ session, topFrameId }).catch(() => undefined);
   };
+  conn.on('Target.attachedToTarget', onAttached);
 
   // Installed on every open tab before the agent gets control.
-  await tick(true);
-  let inFlight: Promise<void> = Promise.resolve();
-  const interval = setInterval(() => {
-    inFlight = inFlight.then(
-      () => tick(),
-      () => tick(),
-    );
-  }, GUARD_POLL_MS);
+  for (const page of stagehand.context.pages()) {
+    const url = page.url();
+    if (!isAllowed(url)) {
+      record(url);
+      await page.close().catch(() => undefined);
+      continue;
+    }
+    await guardSession({
+      session: page.getSessionForFrame(page.mainFrameId()),
+      topFrameId: page.mainFrameId(),
+    });
+  }
 
   return {
     violations: () => [...violations],
     stop: async () => {
-      clearInterval(interval);
-      await inFlight.catch(() => undefined);
+      if (stopped) return;
       stopped = true;
-      await Promise.all(Array.from(guarded.values()).map((undo) => undo()));
+      conn.off('Target.attachedToTarget', onAttached);
+      await Promise.all(undos.map((undo) => undo()));
     },
   };
 }

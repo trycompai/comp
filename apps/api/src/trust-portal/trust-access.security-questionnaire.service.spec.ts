@@ -22,13 +22,15 @@ const mockDb = db as unknown as {
   trust: { findUnique: jest.Mock; findFirst: jest.Mock };
 };
 
+type Deps = ConstructorParameters<typeof TrustAccessService>;
+
 describe('TrustAccessService.getPublicSecurityQuestionnaireEnabled', () => {
   const service = new TrustAccessService(
-    {} as any,
-    {} as any,
-    {} as any,
-    {} as any,
-    {} as any,
+    {} as Deps[0],
+    {} as Deps[1],
+    {} as Deps[2],
+    {} as Deps[3],
+    {} as Deps[4],
   );
 
   beforeEach(() => {
@@ -86,11 +88,11 @@ describe('TrustAccessService.getPublicSecurityQuestionnaireEnabled', () => {
 
 describe('TrustAccessService.isSecurityQuestionnaireEnabledForOrganization', () => {
   const service = new TrustAccessService(
-    {} as any,
-    {} as any,
-    {} as any,
-    {} as any,
-    {} as any,
+    {} as Deps[0],
+    {} as Deps[1],
+    {} as Deps[2],
+    {} as Deps[3],
+    {} as Deps[4],
   );
 
   beforeEach(() => {

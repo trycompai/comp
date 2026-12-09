@@ -7,6 +7,30 @@ const SHARED_ACCOUNT_ERROR =
   "This person's name is shared with other organizations, so it cannot be changed from here. They can change it themselves under Settings → User.";
 
 /**
+ * Whether the caller may rename this member, with the refusal message when
+ * not, so the UI can disable the Name field instead of failing on save.
+ */
+export async function describeMemberNameChange(params: {
+  organizationId: string;
+  targetMember: {
+    id: string;
+    userId: string;
+    role: string;
+    isActive: boolean;
+    deactivated: boolean;
+  };
+  actor?: MemberActor;
+}): Promise<{ canRename: boolean; renameBlockedReason: string | null }> {
+  try {
+    await authorizeMemberNameChange(params);
+    return { canRename: true, renameBlockedReason: null };
+  } catch (error) {
+    if (!(error instanceof ForbiddenException)) throw error;
+    return { canRename: false, renameBlockedReason: error.message };
+  }
+}
+
+/**
  * `name` lives on the global User row, so one organization may change it only
  * for an account used nowhere else, mirroring the login email rules. A member
  * may always rename themselves.

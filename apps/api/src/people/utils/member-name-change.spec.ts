@@ -13,7 +13,7 @@ jest.mock('./role-authorization', () => ({
 }));
 
 import { db } from '@db';
-import { authorizeMemberNameChange } from './member-name-change';
+import { authorizeMemberNameChange, describeMemberNameChange } from './member-name-change';
 import { authorizeRoleRestoration } from './role-authorization';
 
 const mockUser = db.user.findUniqueOrThrow as jest.Mock;
@@ -89,5 +89,63 @@ describe('authorizeMemberNameChange', () => {
     await expect(
       rename({ deactivated: true }, { userId: 'usr_target' }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('describeMemberNameChange', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUser.mockResolvedValue({ email: 'target@example.com', role: 'user' });
+    mockMemberCount.mockResolvedValue(0);
+    mockInvitationCount.mockResolvedValue(0);
+    mockRestoration.mockResolvedValue(undefined);
+  });
+
+  it('allows a rename the PATCH would accept', async () => {
+    await expect(
+      describeMemberNameChange({
+        organizationId: 'org_a',
+        targetMember: activeMember,
+        actor: admin,
+      }),
+    ).resolves.toEqual({ canRename: true, renameBlockedReason: null });
+  });
+
+  it('returns the refusal message for a shared account', async () => {
+    mockMemberCount.mockResolvedValue(1);
+
+    const result = await describeMemberNameChange({
+      organizationId: 'org_a',
+      targetMember: activeMember,
+      actor: admin,
+    });
+
+    expect(result.canRename).toBe(false);
+    expect(result.renameBlockedReason).toContain('shared with other organizations');
+  });
+
+  it('returns the refusal message for an inactive member', async () => {
+    const result = await describeMemberNameChange({
+      organizationId: 'org_a',
+      targetMember: { ...activeMember, isActive: false },
+      actor: admin,
+    });
+
+    expect(result).toEqual({
+      canRename: false,
+      renameBlockedReason: 'The name of a removed or inactive member cannot be changed.',
+    });
+  });
+
+  it('rethrows unexpected errors', async () => {
+    mockUser.mockRejectedValue(new Error('db down'));
+
+    await expect(
+      describeMemberNameChange({
+        organizationId: 'org_a',
+        targetMember: activeMember,
+        actor: admin,
+      }),
+    ).rejects.toThrow('db down');
   });
 });

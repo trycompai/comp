@@ -1,25 +1,49 @@
-jest.mock('../auth/app-access', () => ({
-  resolveRolePermissions: jest.fn(async (_orgId: string, roles: string[]) => {
-    if (roles.includes('owner')) {
-      return {
-        organization: ['read', 'update'],
-        member: ['read'],
-        pentest: ['read'],
-      };
-    }
-    return { organization: ['read'] };
+jest.mock('better-auth/plugins/access', () => ({
+  createAccessControl: () => ({
+    newRole: (statements: Record<string, readonly string[]>) => ({
+      statements,
+    }),
   }),
-  permissionsGrant: (
-    permissions: Record<string, string[]>,
-    resource: string,
-    action: string,
-  ) => permissions[resource]?.includes(action) ?? false,
+}));
+jest.mock('better-auth/plugins/organization/access', () => ({
+  defaultStatements: {},
+  ownerAc: { statements: {} },
+  adminAc: { statements: {} },
+}));
+jest.mock('@trycompai/auth', () => {
+  const permissions = jest.requireActual<{
+    BUILT_IN_ROLE_PERMISSIONS: Record<string, Record<string, string[]>>;
+  }>('../../../../packages/auth/src/permissions');
+  return { BUILT_IN_ROLE_PERMISSIONS: permissions.BUILT_IN_ROLE_PERMISSIONS };
+});
+jest.mock('@db', () => ({
+  db: {
+    organizationRole: {
+      findMany: jest.fn(async (args: { where: { name: { in: string[] } } }) =>
+        args.where.name.in.includes('billing-viewer')
+          ? [{ permissions: { organization: ['read'] } }]
+          : [],
+      ),
+    },
+  },
 }));
 jest.mock('../auth/service-token.config', () => ({
   resolveServiceByName: jest.fn(),
 }));
+jest.mock('../auth/hybrid-auth.guard', () => ({ HybridAuthGuard: class {} }));
+jest.mock('../auth/permission.guard', () => ({ PermissionGuard: class {} }));
+jest.mock('./billing.service', () => ({ BillingService: class {} }));
+jest.mock('./billing-webhook.service', () => ({
+  BillingWebhookService: class {},
+}));
+jest.mock('../background-checks/background-check-billing.service', () => ({
+  BackgroundCheckBillingService: class {},
+}));
 
+import { BUILT_IN_ROLE_PERMISSIONS } from '@trycompai/auth';
+import { BackgroundCheckBillingController } from '../background-checks/background-check-billing.controller';
 import type { AuthContext } from '../auth/types';
+import { BillingController } from './billing.controller';
 import { filterBillingStatusForCaller } from './billing-status-access';
 import type { BillingStatus } from './billing.types';
 
@@ -76,7 +100,10 @@ function context(overrides: Partial<AuthContext>): AuthContext {
 
 describe('filterBillingStatusForCaller', () => {
   it.each([
-    ['session with organization:read only', context({ userRoles: ['auditor'] })],
+    [
+      'session with organization:read only',
+      context({ userRoles: ['billing-viewer'] }),
+    ],
     [
       'API key with organization:read only',
       context({
@@ -93,6 +120,23 @@ describe('filterBillingStatusForCaller', () => {
     expect(result.usageRows).toEqual([]);
     expect(result.subscriptions).toEqual(status.subscriptions);
     expect(result.creditBalances).toEqual(status.creditBalances);
+  });
+
+  it('gives an auditor the usage rows but not the billing profile or invoices', async () => {
+    expect(BUILT_IN_ROLE_PERMISSIONS.auditor.member).toContain('read');
+    expect(BUILT_IN_ROLE_PERMISSIONS.auditor.pentest).toContain('read');
+    expect(BUILT_IN_ROLE_PERMISSIONS.auditor.organization).not.toContain(
+      'update',
+    );
+
+    const result = await filterBillingStatusForCaller({
+      status,
+      authContext: context({ userRoles: ['auditor'] }),
+    });
+
+    expect(result.preferences).toBeNull();
+    expect(result.invoices).toEqual([]);
+    expect(result.usageRows.map((row) => row.id)).toEqual(['bcr_1', 'run_1']);
   });
 
   it('keeps every section for a caller with the protecting permissions', async () => {
@@ -116,5 +160,44 @@ describe('filterBillingStatusForCaller', () => {
 
     expect(result.usageRows.map((row) => row.id)).toEqual(['run_1']);
     expect(result.invoices).toEqual([]);
+  });
+});
+
+describe.each([
+  [
+    'billing',
+    (getStatus: jest.Mock) =>
+      new BillingController({ getStatus } as never, {} as never),
+  ],
+  [
+    'background-check billing',
+    (getStatus: jest.Mock) =>
+      new BackgroundCheckBillingController({ getStatus } as never),
+  ],
+])('%s status endpoint', (_name, build) => {
+  it('filters the status for an auditor', async () => {
+    const getStatus = jest.fn().mockResolvedValue(status);
+    const controller = build(getStatus);
+
+    const result = await controller.getStatus(
+      'org_1',
+      context({ userRoles: ['auditor'] }),
+    );
+
+    expect(getStatus).toHaveBeenCalledWith('org_1');
+    expect(result.preferences).toBeNull();
+    expect(result.invoices).toEqual([]);
+    expect(result.usageRows).toHaveLength(2);
+  });
+
+  it('returns the full status to an owner', async () => {
+    const controller = build(jest.fn().mockResolvedValue(status));
+
+    const result = await controller.getStatus(
+      'org_1',
+      context({ userRoles: ['owner'] }),
+    );
+
+    expect(result).toEqual(status);
   });
 });
