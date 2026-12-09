@@ -577,8 +577,8 @@ export class BrowserbaseController {
     if (await this.canReadEvidence(authContext)) {
       return runs as BrowserAutomationRunResponseDto[];
     }
-    return runs.map(
-      redactBrowserRunEvidence,
+    return runs.map((run) =>
+      redactBrowserRunEvidence(run),
     ) as BrowserAutomationRunResponseDto[];
   }
 

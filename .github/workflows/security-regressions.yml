@@ -167,7 +167,11 @@ jobs:
           src/controls/controls.service.spec.ts
           src/controls/controls.controller.spec.ts
           src/audit/audit-coverage.spec.ts
-          src/audit/audit-log.utils.spec.ts --runInBand
+          src/audit/audit-log.utils.spec.ts
+          src/findings/findings.controller.spec.ts
+          src/browserbase/browserbase.controller.spec.ts
+          src/trigger/vendor/vendor-risk-assessment/trust-portal-deep-scrape-prompts.spec.ts
+          src/billing/billing-plan-switching.spec.ts --runInBand
       - name: Apply every migration to an empty database
         working-directory: packages/db
         run: bunx prisma migrate deploy
@@ -225,6 +229,9 @@ jobs:
           'src/app/(app)/[orgId]/controls/[controlId]/components/TasksTable.test.tsx'
           'src/app/(app)/[orgId]/trust/portal-settings/components/TrustPortalQuestionnaire.test.tsx'
           'src/app/(app)/[orgId]/policies/[policyId]/components/PolicyControlMappings.test.tsx'
+          'src/app/(app)/[orgId]/documents/components/CompanyFormPageClient.test.tsx'
+          'src/app/(app)/[orgId]/documents/statement-of-applicability/components/soa-approval.test.ts'
+          'src/app/(app)/[orgId]/people/[employeeId]/components/EmployeeDetails.test.tsx'
       - name: Portal policy regressions
         working-directory: apps/portal
         run: >-
