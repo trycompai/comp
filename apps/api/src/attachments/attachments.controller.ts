@@ -15,12 +15,16 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
-import { AuthContext, OrganizationId } from '../auth/auth-context.decorator';
+import { AuthContext } from '../auth/auth-context.decorator';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
-import { RequirePermission } from '../auth/require-permission.decorator';
+import { RequireAnyPermission } from '../auth/require-any-permission.decorator';
 import type { AuthContext as AuthContextType } from '../auth/types';
 import { AttachmentResponseDto } from '../tasks/dto/task-responses.dto';
+import {
+  assertCanReadAttachment,
+  assertCanUploadAttachment,
+} from './attachment-access';
 import { AttachmentsService } from './attachments.service';
 import { CreateAttachmentDto } from './create-attachment.dto';
 
@@ -32,11 +36,15 @@ export class AttachmentsController {
   constructor(private readonly attachmentsService: AttachmentsService) {}
 
   @Post()
-  @RequirePermission('evidence', 'create')
+  @RequireAnyPermission(
+    { resource: 'evidence', actions: ['create'] },
+    { resource: 'vendor', actions: ['update'] },
+    { resource: 'risk', actions: ['update'] },
+  )
   @ApiOperation({
-    summary: 'Upload an attachment to any supported entity',
+    summary: 'Upload an attachment to a task, vendor or risk',
     description:
-      'Upload a base64-encoded file and attach it to a task, vendor, risk, comment, or other supported entity type. The file is uploaded to S3 and a database record is created.',
+      'Upload a base64-encoded file and attach it to an existing task (needs evidence:create), vendor (vendor:update) or risk (risk:update) in your organization. The file goes to S3 and a record is created.',
   })
   @ApiBody({ type: CreateAttachmentDto })
   @ApiResponse({
@@ -77,6 +85,12 @@ export class AttachmentsController {
     @AuthContext() authContext: AuthContextType,
     @Body() body: CreateAttachmentDto,
   ): Promise<AttachmentResponseDto> {
+    await assertCanUploadAttachment({
+      authContext,
+      entityType: body.entityType,
+      entityId: body.entityId,
+    });
+
     // For API key auth, userId must be provided in the request body.
     // For session auth, use the authenticated user's ID.
     let userId: string;
@@ -109,10 +123,20 @@ export class AttachmentsController {
   }
 
   @Get(':attachmentId/download')
-  @RequirePermission('evidence', 'read')
+  @RequireAnyPermission(
+    { resource: 'evidence', actions: ['read'] },
+    { resource: 'vendor', actions: ['read'] },
+    { resource: 'risk', actions: ['read'] },
+    { resource: 'member', actions: ['read'] },
+    { resource: 'task', actions: ['read'] },
+    { resource: 'trust', actions: ['read'] },
+    { resource: 'policy', actions: ['read'] },
+    { resource: 'finding', actions: ['read'] },
+  )
   @ApiOperation({
     summary: 'Get attachment download URL',
-    description: 'Generate a fresh signed URL for downloading any attachment',
+    description:
+      'Generate a fresh signed URL for downloading an attachment. Needs read access to the record that owns it, e.g. evidence:read for task evidence or member:read for HR documents.',
   })
   @ApiParam({
     name: 'attachmentId',
@@ -144,11 +168,12 @@ export class AttachmentsController {
     },
   })
   async getAttachmentDownloadUrl(
-    @OrganizationId() organizationId: string,
+    @AuthContext() authContext: AuthContextType,
     @Param('attachmentId') attachmentId: string,
   ): Promise<{ downloadUrl: string; expiresIn: number }> {
+    await assertCanReadAttachment({ authContext, attachmentId });
     return await this.attachmentsService.getAttachmentDownloadUrl(
-      organizationId,
+      authContext.organizationId,
       attachmentId,
     );
   }

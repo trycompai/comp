@@ -46,7 +46,7 @@ export async function listBillingUsageRows(params: {
     }),
   ]);
   const sourceResourceIds = [
-    ...backgroundChecks.map((request) => request.memberId),
+    ...backgroundChecks.flatMap((request) => [request.id, request.memberId]),
     ...pentestRuns.map((run) => run.billingUsageSourceId),
   ].filter((value): value is string => typeof value === 'string');
   const usageEvents =
@@ -77,7 +77,8 @@ export async function listBillingUsageRows(params: {
 
   const rows = [
     ...backgroundChecks.map((request) => {
-      const usage = usageBySource.get(request.memberId);
+      const usage =
+        usageBySource.get(request.id) ?? usageBySource.get(request.memberId);
       return toBillingUsageRow({
         id: request.id,
         service: 'Background Check',

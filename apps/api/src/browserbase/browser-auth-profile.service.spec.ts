@@ -133,6 +133,35 @@ describe('BrowserAuthProfileService', () => {
     });
   });
 
+  it('gives a new connection its own context even when the org has a shared legacy one', async () => {
+    (db.browserAuthProfile.findUnique as jest.Mock).mockResolvedValue(null);
+    (db.browserbaseContext.findUnique as jest.Mock).mockResolvedValue({
+      organizationId: 'org_1',
+      contextId: 'ctx_legacy_shared',
+    });
+    (db.browserAuthProfile.create as jest.Mock).mockResolvedValue({
+      id: 'bap_2',
+      organizationId: 'org_1',
+      hostname: 'gitlab.com',
+      loginIdentity: '',
+      contextId: '__PENDING__',
+    });
+    (db.browserAuthProfile.update as jest.Mock).mockResolvedValue({
+      id: 'bap_2',
+      contextId: 'ctx_new',
+    });
+
+    await service.getOrCreateProfileFromUrl({
+      organizationId: 'org_1',
+      url: 'https://gitlab.com/acme',
+    });
+
+    expect(db.browserAuthProfile.update).toHaveBeenCalledWith({
+      where: { id: 'bap_2' },
+      data: { contextId: 'ctx_new' },
+    });
+  });
+
   it('does not create an orphan context when another request creates the profile', async () => {
     (db.browserAuthProfile.findUnique as jest.Mock).mockResolvedValue(null);
     (db.browserAuthProfile.create as jest.Mock).mockRejectedValue({

@@ -1,12 +1,11 @@
 'use client';
 
-import type { PortalPolicy } from '@/lib/portal-policy-types';
-import type { Member } from '@db';
+import type { PortalMember, PortalPolicy } from '@/lib/portal-policy-types';
 import { PolicyContainer } from './PolicyContainer';
 
 interface PolicyListProps {
   policies: PortalPolicy[];
-  member: Member;
+  member: PortalMember;
 }
 
 export function PolicyList({ policies, member }: PolicyListProps) {

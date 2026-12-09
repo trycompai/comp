@@ -1,5 +1,6 @@
 import type { BrowserbaseSessionService } from './browserbase-session.service';
 import { normalizeHostnameFromUrl } from './browserbase-url';
+import { isAllowedEvidenceUrl } from './browser-evidence-host-guard';
 
 type Stagehand = import('@browserbasehq/stagehand').Stagehand;
 type EvidencePage = Awaited<
@@ -14,15 +15,19 @@ export async function resolveEvidencePage({
   stagehand,
   initialPage,
   targetUrl,
+  allowedHosts,
 }: {
   stagehand: Stagehand;
   initialPage: EvidencePage;
   targetUrl: string;
+  /** When set, a tab on any other host is never picked as evidence. */
+  allowedHosts?: string[];
 }): Promise<EvidencePage> {
   const selectedPage = selectEvidencePage({
     pages: stagehand.context.pages(),
     initialPage,
     targetUrl,
+    allowedHosts,
     isClosed: isEvidencePageClosed,
   });
 
@@ -38,14 +43,20 @@ export function selectEvidencePage<Page extends EvidencePageCandidate>({
   pages,
   initialPage,
   targetUrl,
+  allowedHosts,
   isClosed,
 }: {
   pages: Page[];
   initialPage: Page;
   targetUrl: string;
+  allowedHosts?: string[];
   isClosed: (page: Page) => boolean;
 }): Page | null {
-  const openPages = pages.filter((page) => !isClosed(page));
+  const openPages = pages.filter(
+    (page) =>
+      !isClosed(page) &&
+      (!allowedHosts || isAllowedEvidenceUrl({ url: page.url(), allowedHosts })),
+  );
   const targetHostname = safeHostname(targetUrl);
   const openMatchesTarget = (page: Page) =>
     targetHostname !== null && safeHostname(page.url()) === targetHostname;
@@ -65,7 +76,7 @@ export function selectEvidencePage<Page extends EvidencePageCandidate>({
   const newestNonInitial = reversed.find((page) => page !== initialPage);
   if (newestNonInitial) return newestNonInitial;
 
-  if (!isClosed(initialPage)) return initialPage;
+  if (openPages.includes(initialPage)) return initialPage;
 
   return openPages.at(-1) ?? null;
 }

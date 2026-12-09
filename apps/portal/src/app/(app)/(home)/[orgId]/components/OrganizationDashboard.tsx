@@ -1,5 +1,6 @@
 import { portalPolicySelect, portalPolicyWhere } from '@/lib/portal-policy-access';
-import type { Device, Member, Organization, User } from '@db';
+import { toPortalMember, toPortalPolicyView } from '@/lib/portal-policy-view';
+import type { Device, Member } from '@db';
 import { db } from '@db/server';
 import { evidenceFormDefinitionList } from '@trycompai/company';
 import { NoAccessMessage } from '../../components/NoAccessMessage';
@@ -11,15 +12,9 @@ const portalForms = evidenceFormDefinitionList
   .filter((f) => f.portalAccessible)
   .map(({ type, title, description }) => ({ type, title, description }));
 
-// Define the type for the member prop passed from Overview
-interface MemberWithUserOrg extends Member {
-  user: User;
-  organization: Organization;
-}
-
 interface OrganizationDashboardProps {
   organizationId: string;
-  member: MemberWithUserOrg;
+  member: Pick<Member, 'id' | 'organizationId' | 'department'>;
   fleetPolicies: FleetPolicy[];
   host: Host | null;
   agentDevices: Device[];
@@ -42,7 +37,9 @@ export async function OrganizationDashboard({
         },
         select: portalPolicySelect,
       })
-    ).filter((policy) => !policy.currentVersion || policy.currentVersion.policyId === policy.id),
+    )
+      .filter((policy) => !policy.currentVersion || policy.currentVersion.policyId === policy.id)
+      .map((policy) => toPortalPolicyView({ policy, memberId: member.id })),
   );
 
   // Fetch training video completions specific to the member
@@ -74,7 +71,7 @@ export async function OrganizationDashboard({
       organizationId={organizationId}
       policies={policies}
       trainingVideos={trainingVideos}
-      member={member}
+      member={toPortalMember(member)}
       fleetPolicies={fleetPolicies}
       host={host}
       agentDevices={agentDevices}

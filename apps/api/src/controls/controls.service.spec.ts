@@ -241,13 +241,13 @@ describe('ControlsService', () => {
       expect(mockDb.control.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({
           include: expect.objectContaining({
-            policies: {
+            policies: expect.objectContaining({
               where: {
                 archivedAt: null,
                 isArchived: false,
                 organizationId: expect.any(String),
               },
-            },
+            }),
           }),
         }),
       );
@@ -275,13 +275,13 @@ describe('ControlsService', () => {
       expect(mockDb.control.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({
           include: expect.objectContaining({
-            policies: {
+            policies: expect.objectContaining({
               where: {
                 archivedAt: null,
                 isArchived: false,
                 organizationId: expect.any(String),
               },
-            },
+            }),
             frameworkPolicyLinks: expect.objectContaining({
               where: {
                 frameworkInstanceId: 'fi_1',
@@ -344,6 +344,69 @@ describe('ControlsService', () => {
       expect(syncDirectLinksToCustomFrameworks).toHaveBeenCalledWith({
         controlId: 'ctrl_1',
         organizationId: 'org_1',
+      });
+    });
+  });
+
+  describe('linked rows under control:read', () => {
+    const POLICY_SUMMARY = {
+      id: true,
+      name: true,
+      status: true,
+      createdAt: true,
+    };
+    const taskSummary = (description: boolean) => ({
+      id: true,
+      title: true,
+      status: true,
+      description,
+    });
+
+    beforeEach(() => {
+      mockDb.evidenceFormSetting.findMany.mockResolvedValue([]);
+      mockDb.evidenceSubmission.groupBy.mockResolvedValue([]);
+      mockDb.frameworkInstance.findUnique.mockResolvedValue({
+        id: 'fi_1',
+        customFrameworkId: null,
+      });
+      mockDb.control.findUnique.mockResolvedValue({
+        id: 'ctrl_1',
+        policies: [],
+        tasks: [],
+        controlDocumentTypes: [],
+        frameworkPolicyLinks: [],
+        frameworkTaskLinks: [],
+        frameworkDocumentLinks: [],
+        requirementsMapped: [],
+      });
+    });
+
+    const includeOf = () =>
+      mockDb.control.findUnique.mock.calls[0][0].include;
+
+    it('selects summaries without frameworkInstanceId', async () => {
+      await service.findOne('ctrl_1', 'org_1');
+      expect(includeOf().policies.select).toEqual(POLICY_SUMMARY);
+      expect(includeOf().tasks.select).toEqual(taskSummary(false));
+    });
+
+    it('selects summaries with frameworkInstanceId', async () => {
+      await service.findOne('ctrl_1', 'org_1', 'fi_1');
+      const include = includeOf();
+      expect(include.policies.select).toEqual(POLICY_SUMMARY);
+      expect(include.tasks.select).toEqual(taskSummary(false));
+      expect(include.frameworkPolicyLinks.include.policy).toEqual({
+        select: POLICY_SUMMARY,
+      });
+      expect(include.frameworkTaskLinks.include.task).toEqual({
+        select: taskSummary(false),
+      });
+    });
+
+    it('adds task descriptions for callers with task:read', async () => {
+      await service.findOne('ctrl_1', 'org_1', 'fi_1', { canReadTasks: true });
+      expect(includeOf().frameworkTaskLinks.include.task).toEqual({
+        select: taskSummary(true),
       });
     });
   });

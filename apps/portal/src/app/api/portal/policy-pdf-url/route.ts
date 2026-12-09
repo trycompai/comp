@@ -32,7 +32,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Policy not found.' }, { status: 404 });
     }
 
-    const pdfUrl = policy.currentVersion?.pdfUrl ?? policy.pdfUrl;
+    const pdfUrl = policy.currentVersion
+      ? policy.currentVersion.pdfUrl
+      : policy.pdfUrl;
     if (!pdfUrl) {
       return NextResponse.json({ success: false, error: 'No PDF found.' }, { status: 404 });
     }

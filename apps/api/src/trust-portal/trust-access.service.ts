@@ -7,6 +7,12 @@ import {
 import { db } from '@db';
 import { randomBytes } from 'crypto';
 import { extractComplianceBadges } from './cert-badge-mapper';
+import { pickApprovedAssessmentRow } from '../vendors/vendor-assessment-source';
+import { isUrlTiedToVendor } from '../trigger/vendor/vendor-risk-assessment/research-input';
+import {
+  extractVendorDomain,
+  TRUSTED_PORTAL_DOMAINS,
+} from '../trigger/vendor/vendor-risk-assessment/url-validation';
 import {
   ApproveAccessRequestDto,
   CreateAccessRequestDto,
@@ -17,6 +23,7 @@ import {
 import { TrustEmailService } from './email.service';
 import { enqueueTrustAccessSubmission } from './trust-access-submission';
 import { buildTrustPortalBaseUrl } from './trust-access-url';
+import { GRANT_READ_SELECT } from './trust-access-grant-select';
 import { isNativeFrameworkShown } from './trust-framework-visibility';
 import { NdaPdfService } from './nda-pdf.service';
 import { AttachmentsService } from '../attachments/attachments.service';
@@ -229,7 +236,7 @@ export class TrustAccessService {
             user: { select: { name: true, email: true } },
           },
         },
-        grant: true,
+        grant: { select: GRANT_READ_SELECT },
       },
     });
 
@@ -597,7 +604,8 @@ export class TrustAccessService {
           organizationId,
         },
       },
-      include: {
+      select: {
+        ...GRANT_READ_SELECT,
         accessRequest: {
           select: {
             name: true,
@@ -1246,7 +1254,7 @@ export class TrustAccessService {
     return {
       friendlyUrl,
       faviconUrl,
-      securityQuestionnaireEnabled: trust?.securityQuestionnaireEnabled ?? true,
+      securityQuestionnaireEnabled: trust?.securityQuestionnaireEnabled ?? false,
     };
   }
 
@@ -1279,8 +1287,7 @@ export class TrustAccessService {
    * Whether the AI-assisted Security Questionnaire is enabled for an
    * organization, keyed by organizationId (used by token-authenticated
    * questionnaire endpoints, which already have the organizationId resolved
-   * from the access token). Defaults to enabled when the Trust row does not
-   * exist yet, matching getPublicSecurityQuestionnaireEnabled's semantics.
+   * from the access token). Off unless the organization turned it on.
    */
   async isSecurityQuestionnaireEnabledForOrganization(
     organizationId: string,
@@ -1290,7 +1297,7 @@ export class TrustAccessService {
       select: { securityQuestionnaireEnabled: true },
     });
 
-    return trust?.securityQuestionnaireEnabled ?? true;
+    return trust?.securityQuestionnaireEnabled ?? false;
   }
 
   private async validateAccessToken(token: string) {
@@ -2433,7 +2440,7 @@ export class TrustAccessService {
       securityQuestionnaireEnabled: true,
     });
 
-    return trust?.securityQuestionnaireEnabled ?? true;
+    return trust?.securityQuestionnaireEnabled ?? false;
   }
 
   async getPublicCustomLinks(friendlyUrl: string) {
@@ -2520,6 +2527,7 @@ export class TrustAccessService {
         website: true,
         logoUrl: true,
         complianceBadges: true,
+        riskAssessmentData: true,
       },
     });
 
@@ -2531,30 +2539,35 @@ export class TrustAccessService {
     // Fetch GlobalVendors data for trust portal URLs
     const globalVendors = websiteList.length
       ? await db.globalVendors.findMany({
-          where: { website: { in: websiteList } },
+          where: { website: { in: websiteList }, approved: true },
           select: {
             website: true,
+            approved: true,
+            tenantSubmitted: true,
             riskAssessmentData: true,
           },
         })
       : [];
 
-    // Create a map for quick lookup
     const globalVendorMap = new Map(
-      globalVendors.map((gv) => [gv.website, gv.riskAssessmentData]),
+      globalVendors.map((gv) => [gv.website, gv]),
     );
 
-    // Enrich vendors with trust portal URL and compliance badges from GlobalVendors
-    return vendors.map((vendor) => {
+    return vendors.map(({ riskAssessmentData: ownData, ...vendor }) => {
       // Default to original website URL
       let trustPortalUrl: string | null = vendor.website;
-      let badges = vendor.complianceBadges;
+      // Public badges come only from the org's own assessment or a reviewed
+      // shared row. Stored complianceBadges may hold values copied from
+      // unreviewed tenant research, and nothing marks a badge as org-set.
+      let badges: unknown = [];
 
-      // Enrich from GlobalVendors riskAssessmentData
       if (vendor.website) {
-        const riskData = globalVendorMap.get(vendor.website);
+        const shared = globalVendorMap.get(vendor.website);
+        const riskData =
+          ownData ?? pickApprovedAssessmentRow(shared ? [shared] : [])?.riskAssessmentData;
         if (riskData && typeof riskData === 'object' && riskData !== null) {
           const parsed = riskData as Record<string, unknown>;
+          const vendorDomain = extractVendorDomain(vendor.website);
 
           // Extract trust portal URL
           const links = parsed.links;
@@ -2564,21 +2577,19 @@ export class TrustAccessService {
               firstLink &&
               typeof firstLink === 'object' &&
               'url' in firstLink &&
-              typeof firstLink.url === 'string'
+              typeof firstLink.url === 'string' &&
+              vendorDomain &&
+              isUrlTiedToVendor({
+                url: firstLink.url,
+                vendorDomain,
+                portalDomains: TRUSTED_PORTAL_DOMAINS,
+              })
             ) {
               trustPortalUrl = firstLink.url;
             }
           }
 
-          // Prefer badges freshly derived from the vendor's verified
-          // certifications so the public Trust Centre always matches the admin
-          // Vendors tab, rather than trusting a possibly-stale stored
-          // complianceBadges value (CS-688). Fall back to the stored value only
-          // when there is nothing to derive.
-          const derivedBadges = extractComplianceBadges(parsed);
-          if (derivedBadges.length > 0) {
-            badges = derivedBadges;
-          }
+          badges = extractComplianceBadges(parsed);
         }
       }
       return {

@@ -37,6 +37,10 @@ jest.mock('../auth/auth.server', () => ({
   auth: { api: { hasPermission: jest.fn() } },
 }));
 
+jest.mock('../auth/app-access', () => ({
+  hasAppAccess: jest.fn().mockResolvedValue(true),
+}));
+
 import { CommentsPermissionGuard } from './comments-permission.guard';
 import { auth } from '../auth/auth.server';
 

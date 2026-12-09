@@ -47,6 +47,21 @@ describe('TrustPortalQuestionnaire', () => {
     expect(screen.getByText(/receive AI-assisted answers/i)).toBeInTheDocument();
   });
 
+  it('names the sources that feed external answers', () => {
+    setMockPermissions({});
+    render(<TrustPortalQuestionnaire {...defaultProps} />);
+    expect(screen.getByText(/published policies and manual answers/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Context Hub entries and knowledge-base documents are never used/i),
+    ).toBeInTheDocument();
+  });
+
+  it('states that the questionnaire is off until an admin turns it on', () => {
+    setMockPermissions({});
+    render(<TrustPortalQuestionnaire {...defaultProps} />);
+    expect(screen.getByText(/off until an admin turns it on/i)).toBeInTheDocument();
+  });
+
   it('enables the toggle buttons when the user has trust:update', () => {
     setMockPermissions(ADMIN_PERMISSIONS);
     render(<TrustPortalQuestionnaire {...defaultProps} />);

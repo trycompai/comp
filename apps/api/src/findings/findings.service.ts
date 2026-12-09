@@ -374,6 +374,14 @@ export class FindingsService {
     const previousType = finding.type;
     const previousContent = finding.content;
 
+    const editsAuditorFields =
+      updateDto.content !== undefined || updateDto.type !== undefined;
+    if (editsAuditorFields && !canCreateFindings && !isPlatformAdmin) {
+      throw new ForbiddenException(
+        'Only auditors or platform admins can change a finding’s content or type',
+      );
+    }
+
     if (updateDto.status) {
       if (
         (updateDto.status === FindingStatus.needs_revision ||

@@ -249,7 +249,7 @@ describe('listBillingUsageRows', () => {
 
     const usageQuery = billingUsageEventFindMany.mock.calls[0][0];
     expect(usageQuery.where.sourceResourceId).toEqual({
-      in: ['mem_3', 'pending:run_3'],
+      in: ['bcr_3', 'mem_3', 'pending:run_3'],
     });
     expect(usageQuery).not.toHaveProperty('take');
   });

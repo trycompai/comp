@@ -21,7 +21,7 @@ interface ScoresResponse {
     published: number;
     draftPolicies: Policy[];
     policiesInReview: Policy[];
-    unpublishedPolicies: Policy[];
+    unpublishedPolicies: Array<Policy & { signedByCount?: number }>;
   };
   tasks: {
     total: number;

@@ -35,6 +35,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({
     refresh: mockRefresh,
   }),
+  useParams: () => ({ orgId: 'org-1' }),
 }));
 
 vi.mock('@trycompai/ui/button', () => ({
@@ -72,8 +73,6 @@ vi.mock('@trycompai/ui/tabs', () => ({
 }));
 
 vi.mock('@/components/policies/PolicyAcknowledgmentInvalidationDialog', () => ({
-  getPolicyAcknowledgmentTotal: (policies: Array<{ signedBy?: string[] }>) =>
-    policies.reduce((total, policy) => total + (policy.signedBy?.length ?? 0), 0),
   PolicyAcknowledgmentInvalidationDialog: ({
     acknowledgmentCount,
     onConfirm,
@@ -113,15 +112,13 @@ const mockUnpublishedPolicies = [
     id: 'pol-1',
     name: 'Security Policy',
     status: 'draft',
-    organizationId: 'org-1',
-    signedBy: ['user-1', 'user-2'],
+    signedByCount: 2,
   },
   {
     id: 'pol-2',
     name: 'Privacy Policy',
     status: 'draft',
-    organizationId: 'org-1',
-    signedBy: [],
+    signedByCount: 0,
   },
 ] as any[];
 
@@ -267,7 +264,7 @@ describe('ToDoOverview', () => {
 
       expect(fetch).toHaveBeenCalledWith('/api/policies/publish-all', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-url-organization-id': 'org-1' },
         credentials: 'include',
       });
     });
@@ -281,7 +278,7 @@ describe('ToDoOverview', () => {
           {...defaultProps}
           unpublishedPolicies={mockUnpublishedPolicies.map((policy) => ({
             ...policy,
-            signedBy: [],
+            signedByCount: 0,
           }))}
         />,
       );

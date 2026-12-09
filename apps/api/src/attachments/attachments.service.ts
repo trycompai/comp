@@ -17,6 +17,7 @@ import {
   BadRequestException,
   Injectable,
   InternalServerErrorException,
+  NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { AttachmentResponseDto } from '../tasks/dto/task-responses.dto';
@@ -248,7 +249,7 @@ export class AttachmentsService {
       });
 
       if (!attachment) {
-        throw new BadRequestException('Attachment not found');
+        throw new NotFoundException('Attachment not found');
       }
 
       // Generate signed URL
@@ -260,7 +261,10 @@ export class AttachmentsService {
       };
     } catch (error) {
       console.error('Error generating download URL:', error);
-      if (error instanceof BadRequestException) {
+      if (
+        error instanceof BadRequestException ||
+        error instanceof NotFoundException
+      ) {
         throw error;
       }
       throw new InternalServerErrorException('Failed to generate download URL');

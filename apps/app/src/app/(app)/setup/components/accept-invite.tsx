@@ -1,12 +1,14 @@
 'use client';
 
 import { completeInvitation } from '@/actions/organization/accept-invitation';
+import { api } from '@/lib/api-client';
 import { authClient } from '@/utils/auth-client';
 import { Button } from '@trycompai/ui/button';
 import { Icons } from '@trycompai/ui/icons';
 import { Loader2 } from 'lucide-react';
 import { useAction } from 'next-safe-action/hooks';
 import Link from 'next/link';
+import { useState } from 'react';
 import { toast } from 'sonner';
 
 export function AcceptInvite({
@@ -48,6 +50,19 @@ export function AcceptInvite({
     await execute({ inviteCode });
   };
 
+  const [isDeclining, setIsDeclining] = useState(false);
+  const handleDecline = async () => {
+    setIsDeclining(true);
+    const result = await api.post(`/v1/auth/invitations/${inviteCode}/decline`);
+    if (result.error) {
+      setIsDeclining(false);
+      toast.error('Failed to decline invitation');
+      return;
+    }
+    window.location.href = '/';
+  };
+  const isBusy = isPending || isDeclining;
+
   return (
     <div className="bg-card relative w-full max-w-[440px] rounded-sm border p-8 shadow-lg">
       <div className="mb-8 flex justify-center">
@@ -64,20 +79,39 @@ export function AcceptInvite({
           {organizationName || 'an organization'}
         </p>
         <p className="text-muted-foreground text-sm">
-          Please accept the invitation to join the organization.
+          Accept the invitation to join the organization, or decline it if you don&apos;t
+          expect it.
         </p>
       </div>
 
-      <Button onClick={handleAccept} className="w-full" size="sm" disabled={isPending}>
-        {isPending ? (
-          <>
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            Accepting...
-          </>
-        ) : (
-          'Accept Invitation'
-        )}
-      </Button>
+      <div className="flex flex-col gap-2">
+        <Button onClick={handleAccept} className="w-full" size="sm" disabled={isBusy}>
+          {isPending ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Accepting...
+            </>
+          ) : (
+            'Accept Invitation'
+          )}
+        </Button>
+        <Button
+          onClick={handleDecline}
+          className="w-full"
+          size="sm"
+          variant="outline"
+          disabled={isBusy}
+        >
+          {isDeclining ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Declining...
+            </>
+          ) : (
+            'Decline'
+          )}
+        </Button>
+      </div>
     </div>
   );
 }

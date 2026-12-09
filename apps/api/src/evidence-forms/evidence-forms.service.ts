@@ -25,6 +25,7 @@ import { checkAutoCompletePhases } from '../frameworks/frameworks-timeline.helpe
 import { TimelinesService } from '../timelines/timelines.service';
 import { EvidenceFormsNotifierService } from './evidence-forms-notifier.service';
 import { assertAllowedEvidenceUpload } from './evidence-upload-file-type';
+import { assertCanSubmitEvidenceForm } from './evidence-form-submit-access';
 
 const listQuerySchema = z.object({
   search: z.string().trim().optional(),
@@ -55,7 +56,6 @@ const formSettingSchema = z.object({
 });
 
 const EVIDENCE_FORM_REVIEWER_ROLES = ['owner', 'admin', 'auditor'] as const;
-const EVIDENCE_FORM_DELETE_ROLES = ['owner', 'admin'] as const;
 const MAX_UPLOAD_FILE_SIZE_BYTES = 100 * 1024 * 1024;
 const MAX_UPLOAD_BASE64_LENGTH = Math.ceil(MAX_UPLOAD_FILE_SIZE_BYTES / 3) * 4;
 
@@ -102,22 +102,6 @@ export class EvidenceFormsService {
     if (!hasRequiredRole) {
       throw new UnauthorizedException(
         `Access denied. Required one of roles: ${EVIDENCE_FORM_REVIEWER_ROLES.join(', ')}`,
-      );
-    }
-
-    return userId;
-  }
-
-  private requireEvidenceDeleteAccess(authContext: AuthContext): string {
-    const userId = this.requireJwtUser(authContext);
-    const roles = authContext.userRoles ?? [];
-    const canDelete = EVIDENCE_FORM_DELETE_ROLES.some((role) =>
-      roles.includes(role),
-    );
-
-    if (!canDelete) {
-      throw new UnauthorizedException(
-        `Delete denied. Required one of roles: ${EVIDENCE_FORM_DELETE_ROLES.join(', ')}`,
       );
     }
 
@@ -462,8 +446,6 @@ export class EvidenceFormsService {
     formType: string;
     submissionId: string;
   }) {
-    this.requireEvidenceDeleteAccess(params.authContext);
-
     const parsedType = evidenceFormTypeSchema.safeParse(params.formType);
     if (!parsedType.success) {
       throw new BadRequestException('Unsupported form type');
@@ -501,17 +483,18 @@ export class EvidenceFormsService {
     formType: string;
     payload: unknown;
     authContext: AuthContext;
+    actingUserId: string;
   }) {
     const parsedType = evidenceFormTypeSchema.safeParse(params.formType);
     if (!parsedType.success) {
       throw new BadRequestException('Unsupported form type');
     }
 
-    if (!params.authContext.userId) {
-      throw new BadRequestException(
-        'Authenticated user session is required to submit evidence forms',
-      );
-    }
+    await assertCanSubmitEvidenceForm({
+      organizationId: params.organizationId,
+      formType: parsedType.data,
+      authContext: params.authContext,
+    });
 
     const formDefinition = evidenceFormDefinitions[parsedType.data];
     const nowIso = new Date().toISOString();
@@ -560,7 +543,7 @@ export class EvidenceFormsService {
         data: {
           organizationId: params.organizationId,
           formType: toDbEvidenceFormType(parsedType.data),
-          submittedById: params.authContext.userId,
+          submittedById: params.actingUserId,
           data: parsedPayload.data,
         },
         include: {
@@ -587,7 +570,7 @@ export class EvidenceFormsService {
       this.evidenceFormsNotifier
         .notifyAccessRequestSubmitted({
           organizationId: params.organizationId,
-          submitterUserId: params.authContext.userId,
+          submitterUserId: params.actingUserId,
           submitterName:
             submission.submittedBy?.name ??
             submission.submittedBy?.email ??
@@ -608,16 +591,16 @@ export class EvidenceFormsService {
     authContext: AuthContext;
     payload: unknown;
   }) {
-    if (!params.authContext.userId) {
-      throw new BadRequestException(
-        'Authenticated user session is required to upload evidence files',
-      );
-    }
-
     const parsed = uploadSchema.safeParse(params.payload);
     if (!parsed.success) {
       throw new BadRequestException(parsed.error.flatten());
     }
+
+    await assertCanSubmitEvidenceForm({
+      organizationId: params.organizationId,
+      formType: parsed.data.formType,
+      authContext: params.authContext,
+    });
 
     if (parsed.data.fileData.length > MAX_UPLOAD_BASE64_LENGTH) {
       throw new BadRequestException(

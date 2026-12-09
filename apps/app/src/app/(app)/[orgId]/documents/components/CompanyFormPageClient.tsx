@@ -9,7 +9,7 @@ import {
   type MeetingSubType,
 } from '@/app/(app)/[orgId]/documents/forms';
 import { api } from '@/lib/api-client';
-import { useActiveMember } from '@/utils/auth-client';
+import { usePermissions } from '@/hooks/use-permissions';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -177,13 +177,15 @@ export function CompanyFormPageClient({
   const [submissionToDelete, setSubmissionToDelete] = useState<EvidenceSubmissionRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const { data: activeMember } = useActiveMember();
-  const memberRoles = activeMember?.role?.split(',').map((role: string) => role.trim()) || [];
-  const isAuditor = memberRoles.includes('auditor');
-  const isAdminOrOwner = memberRoles.includes('admin') || memberRoles.includes('owner');
+  const { hasPermission } = usePermissions();
+  const canDeleteSubmissions = hasPermission('evidence', 'delete');
 
   const isMeeting = formType === 'meeting';
   const formDefinition = evidenceFormDefinitions[formType];
+  // Mirrors the API: portal forms accept portal:update, every other form needs evidence:create.
+  const canCreateSubmission =
+    hasPermission('evidence', 'create') ||
+    (formDefinition.portalAccessible && hasPermission('portal', 'update'));
   const summaryField = formDefinition.fields.find((field) => field.type === 'textarea');
   const matrixSummaryField = formDefinition.fields.find((field) => field.type === 'matrix');
   const hasMatrixSummary = Boolean(matrixSummaryField);
@@ -387,9 +389,11 @@ export function CompanyFormPageClient({
         title={formDefinition.title}
         actions={
           <div className="flex items-center gap-2">
-            <Link href={`/${organizationId}/documents/${formType}/new`}>
-              <Button iconLeft={<Add size={16} />}>New Submission</Button>
-            </Link>
+            {canCreateSubmission && (
+              <Link href={`/${organizationId}/documents/${formType}/new`}>
+                <Button iconLeft={<Add size={16} />}>New Submission</Button>
+              </Link>
+            )}
             <Button
               type="button"
               variant="secondary"
@@ -457,7 +461,7 @@ export function CompanyFormPageClient({
                   <col style={{ width: submittedByColumnWidth }} />
                   {formType === 'access-request' && <col style={{ width: statusColumnWidth }} />}
                   {showSummaryColumn && <col style={{ width: summaryColumnWidth }} />}
-                  {isAdminOrOwner && <col style={{ width: actionsColumnWidth }} />}
+                  {canDeleteSubmissions && <col style={{ width: actionsColumnWidth }} />}
                 </colgroup>
                 <TableHeader>
                   <TableRow>
@@ -478,7 +482,7 @@ export function CompanyFormPageClient({
                       </TableHead>
                     )}
                     {showSummaryColumn && <TableHead>Summary</TableHead>}
-                    {isAdminOrOwner && (
+                    {canDeleteSubmissions && (
                       <TableHead>
                         <div className="whitespace-nowrap">Actions</div>
                       </TableHead>
@@ -541,7 +545,7 @@ export function CompanyFormPageClient({
                             </span>
                           </TableCell>
                         )}
-                        {isAdminOrOwner && (
+                        {canDeleteSubmissions && (
                           <TableCell onClick={(e) => e.stopPropagation()}>
                             <div className="flex justify-center">
                               <DropdownMenu>

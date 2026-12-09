@@ -44,6 +44,7 @@ import {
   UploadTrustDocumentDto,
 } from './dto/trust-document.dto';
 import { isTrustPortalConfigured } from './is-trust-portal-configured';
+import { pickApprovedAssessmentRow } from '../vendors/vendor-assessment-source';
 
 interface VercelDomainVerification {
   type: string;
@@ -1904,7 +1905,7 @@ export class TrustPortalService {
       overviewContent: trust.overviewContent ?? defaultOverviewContent,
       showOverview: trust.showOverview ?? false,
       // Security questionnaire visibility on the public portal
-      securityQuestionnaireEnabled: trust.securityQuestionnaireEnabled ?? true,
+      securityQuestionnaireEnabled: trust.securityQuestionnaireEnabled ?? false,
       // Favicon
       faviconUrl,
       // Organization data
@@ -2024,14 +2025,26 @@ export class TrustPortalService {
 
         // Look up GlobalVendors record by website
         if (vendor.website) {
-          const globalVendor = await db.globalVendors.findUnique({
-            where: { website: vendor.website },
-            select: { riskAssessmentData: true },
-          });
+          const globalVendor = vendor.riskAssessmentData
+            ? null
+            : await db.globalVendors.findUnique({
+                where: { website: vendor.website },
+                select: {
+                  riskAssessmentData: true,
+                  approved: true,
+                  tenantSubmitted: true,
+                },
+              });
+          // Badges reach the public trust portal, so only the org's own data
+          // or a reviewed row may set them.
+          const riskAssessmentData =
+            vendor.riskAssessmentData ??
+            pickApprovedAssessmentRow(globalVendor ? [globalVendor] : [])
+              ?.riskAssessmentData;
 
-          if (globalVendor?.riskAssessmentData) {
+          if (riskAssessmentData) {
             const extractedBadges = extractComplianceBadges(
-              globalVendor.riskAssessmentData,
+              riskAssessmentData,
             );
             if (extractedBadges.length > 0) {
               const currentBadges = vendor.complianceBadges as Array<{

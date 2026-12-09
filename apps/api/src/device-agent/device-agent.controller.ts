@@ -24,6 +24,7 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
+import { SkipAuditLog } from '../audit/skip-audit-log.decorator';
 import {
   AuthContext,
   OrganizationId,
@@ -71,9 +72,17 @@ export class DeviceAgentController {
 
   @Post('exchange-code')
   @Public()
-  @ApiOperation({ summary: 'Exchange an auth code for device credentials' })
+  @ApiOperation({
+    summary: 'Exchange an auth code for device credentials',
+    description:
+      'Exchange a device-agent auth code and its PKCE code_verifier for a device session. Codes without a matching verifier are refused.',
+  })
+  @ApiBody({ type: ExchangeCodeDto })
   async exchangeCode(@Body() dto: ExchangeCodeDto) {
-    return this.deviceAgentAuthService.exchangeCode({ code: dto.code });
+    return this.deviceAgentAuthService.exchangeCode({
+      code: dto.code,
+      codeVerifier: dto.code_verifier,
+    });
   }
 
   @Get('updates/:filename')
@@ -131,6 +140,7 @@ export class DeviceAgentController {
   // --- Session-only endpoints (no org check) ---
 
   @Post('auth-consent')
+  @SkipAuditLog()
   @UseGuards(HybridAuthGuard)
   @SkipOrgCheck()
   @ApiOperation({
@@ -147,10 +157,12 @@ export class DeviceAgentController {
       headers: sessionHeaders(req),
       state: dto.state,
       callbackPort: dto.callback_port,
+      codeChallenge: dto.code_challenge,
     });
   }
 
   @Post('auth-code')
+  @SkipAuditLog()
   @UseGuards(HybridAuthGuard)
   @SkipOrgCheck()
   @ApiOperation({
@@ -187,6 +199,7 @@ export class DeviceAgentController {
   }
 
   @Post('register')
+  @SkipAuditLog()
   @UseGuards(HybridAuthGuard)
   @SkipOrgCheck()
   @ApiOperation({ summary: 'Register a device agent' })
@@ -203,6 +216,7 @@ export class DeviceAgentController {
   }
 
   @Post('check-in')
+  @SkipAuditLog()
   @UseGuards(HybridAuthGuard)
   @SkipOrgCheck()
   @ApiOperation({ summary: 'Submit a device check-in' })

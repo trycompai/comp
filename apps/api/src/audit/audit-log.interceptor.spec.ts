@@ -1632,4 +1632,37 @@ describe('AuditLogInterceptor', () => {
       },
     });
   });
+
+  it('warns about an org mutation with no permission metadata and no skip marker', (done) => {
+    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(undefined);
+    const warn = jest
+      .spyOn((interceptor as unknown as { logger: { warn: () => void } }).logger, 'warn')
+      .mockImplementation(() => undefined);
+
+    const context = createMockExecutionContext({ method: 'POST', url: '/v1/things?x=1' });
+    interceptor.intercept(context, createMockCallHandler()).subscribe({
+      complete: () => {
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('POST /v1/things'));
+        expect(mockCreate).not.toHaveBeenCalled();
+        done();
+      },
+    });
+  });
+
+  it('stays quiet for a mutation marked @SkipAuditLog', (done) => {
+    jest
+      .spyOn(reflector, 'getAllAndOverride')
+      .mockImplementation((key) => key === SKIP_AUDIT_LOG_KEY);
+    const warn = jest
+      .spyOn((interceptor as unknown as { logger: { warn: () => void } }).logger, 'warn')
+      .mockImplementation(() => undefined);
+
+    const context = createMockExecutionContext({ method: 'POST' });
+    interceptor.intercept(context, createMockCallHandler()).subscribe({
+      complete: () => {
+        expect(warn).not.toHaveBeenCalled();
+        done();
+      },
+    });
+  });
 });

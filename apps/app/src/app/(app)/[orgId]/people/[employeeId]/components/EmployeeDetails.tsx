@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
   Stack,
+  Text,
 } from '@trycompai/design-system';
 import { Calendar as CalendarIcon } from '@trycompai/design-system/icons';
 import { format } from 'date-fns';
@@ -34,15 +35,27 @@ const STATUS_OPTIONS = [
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const isValidEmail = (value: string) => EMAIL_REGEX.test(value);
 
+export interface EmployeeNameChange {
+  canRename: boolean;
+  renameBlockedReason: string | null;
+}
+
 export const EmployeeDetails = ({
   employee,
   canEdit,
+  nameChange,
 }: {
   employee: Member & {
     user: User;
   };
   canEdit: boolean;
+  /** From GET /v1/people/:id; the PATCH refuses some renames (shared accounts etc.). */
+  nameChange?: EmployeeNameChange;
 }) => {
+  const canEditName = canEdit && (nameChange?.canRename ?? true);
+  const nameHint = canEdit && nameChange?.canRename === false
+    ? nameChange.renameBlockedReason ?? 'This name cannot be changed from here.'
+    : null;
   const [name, setName] = useState(employee.user.name ?? '');
   const [email, setEmail] = useState(employee.user.email ?? '');
   const [jobTitle, setJobTitle] = useState(employee.jobTitle ?? '');
@@ -168,8 +181,13 @@ export const EmployeeDetails = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Employee name"
-                disabled={!canEdit}
+                disabled={!canEditName}
               />
+              {nameHint && (
+                <Text size="sm" variant="muted">
+                  {nameHint}
+                </Text>
+              )}
             </Stack>
 
             {/* Email Field (login email) */}

@@ -6,7 +6,18 @@ jest.mock('@db', () => ({
   CommentEntityType: new Proxy({}, { get: (_t, p) => p }),
 }));
 
-import { buildChanges } from './audit-log.utils';
+import { buildChanges, extractEntityId } from './audit-log.utils';
+import type { AuthenticatedRequest } from '../auth/types';
+
+describe('extractEntityId', () => {
+  it('records the submission id of evidence submission routes', () => {
+    const request = {
+      params: { formType: 'whistleblower-report', submissionId: 'sub_1' },
+    } as unknown as AuthenticatedRequest;
+
+    expect(extractEntityId(request, 'DELETE', undefined)).toBe('sub_1');
+  });
+});
 
 describe('buildChanges — redaction', () => {
   it('redacts the existing exact-match sensitive keys', () => {

@@ -1,15 +1,20 @@
 'use client';
 
-import type { Member, Policy, User } from '@db';
 import { Stack, Text } from '@trycompai/design-system';
 import { CheckmarkFilled, WarningAltFilled } from '@trycompai/design-system/icons';
 
-interface EmployeePoliciesProps {
-  employee: Member & { user: User };
-  policies: Policy[];
+/** Only what the policies tab renders; no policy content crosses to the client. */
+export interface EmployeePolicyStatus {
+  id: string;
+  name: string;
+  isSigned: boolean;
 }
 
-export function EmployeePolicies({ employee, policies }: EmployeePoliciesProps) {
+interface EmployeePoliciesProps {
+  policies: EmployeePolicyStatus[];
+}
+
+export function EmployeePolicies({ policies }: EmployeePoliciesProps) {
   return (
     <Stack gap="sm">
       {policies.length === 0 ? (
@@ -18,7 +23,7 @@ export function EmployeePolicies({ employee, policies }: EmployeePoliciesProps) 
         </div>
       ) : (
         policies.map((policy) => {
-          const isCompleted = policy.signedBy.includes(employee.id);
+          const isCompleted = policy.isSigned;
 
           return (
             <div

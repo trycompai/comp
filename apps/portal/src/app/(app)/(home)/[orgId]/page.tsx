@@ -41,9 +41,12 @@ export default async function OrganizationPage({ params }: { params: Promise<{ o
         isActive: true,
         deactivated: false,
       },
-      include: {
-        user: true,
-        organization: true,
+      select: {
+        id: true,
+        organizationId: true,
+        department: true,
+        role: true,
+        fleetDmLabelId: true,
       },
     });
   } catch (error) {
@@ -96,7 +99,7 @@ export default async function OrganizationPage({ params }: { params: Promise<{ o
 }
 
 const getFleetPolicies = async (
-  member: Member,
+  member: Pick<Member, 'id' | 'organizationId' | 'fleetDmLabelId'>,
 ): Promise<{ fleetPolicies: FleetPolicy[]; device: Host | null }> => {
   const deviceLabelId = member.fleetDmLabelId;
 

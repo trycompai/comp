@@ -8,6 +8,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { CommentEntityType, db } from '@db';
 import type { Request } from 'express';
+import { hasAppAccess } from '../auth/app-access';
 import { auth } from '../auth/auth.server';
 import {
   PERMISSIONS_KEY,
@@ -126,6 +127,9 @@ export class CommentsPermissionGuard implements CanActivate {
         );
         throw new ForbiddenException('Access denied');
       }
+      if (resource === CommentEntityType.policy) {
+        await this.assertAppAccess(request);
+      }
       return true;
     } catch (error) {
       if (error instanceof ForbiddenException) throw error;
@@ -167,6 +171,31 @@ export class CommentsPermissionGuard implements CanActivate {
     return (Object.values(CommentEntityType) as string[]).includes(candidate)
       ? candidate
       : fallback;
+  }
+
+  /**
+   * policy:read is also a portal permission, so portal-only members would
+   * otherwise read internal policy comment threads. Policy comments are an
+   * app feature: the member must have app access.
+   */
+  private async assertAppAccess(request: GuardedRequest): Promise<void> {
+    if (!request.userId || !request.organizationId) {
+      throw new ForbiddenException('Access denied');
+    }
+    const member = await db.member.findFirst({
+      where: {
+        userId: request.userId,
+        organizationId: request.organizationId,
+        deactivated: false,
+      },
+      select: { role: true },
+    });
+    if (!member || !(await hasAppAccess(request.organizationId, member.role))) {
+      this.logger.warn(
+        `[CommentsPermissionGuard] Denied policy comments without app access on ${request.method} ${request.url}`,
+      );
+      throw new ForbiddenException('Access denied');
+    }
   }
 
   /**

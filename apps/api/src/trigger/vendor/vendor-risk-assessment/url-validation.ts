@@ -1,5 +1,6 @@
 import { logger } from '@trigger.dev/sdk';
 import { getDomain } from 'tldts';
+import { isUrlTiedToVendor } from './research-input';
 
 // Well-known trust portal domains that vendors use to host their security pages
 export const TRUSTED_PORTAL_DOMAINS = [
@@ -73,14 +74,14 @@ export function extractVendorDomain(website: string): string | null {
 }
 
 /**
- * Validates a URL, ensuring it's a well-formed HTTP(S) URL.
- * No longer filters by domain — the Firecrawl agent is trusted to return
- * relevant URLs (vendors use custom trust portals on arbitrary domains).
+ * Validates a URL the research agent returned: a well-formed HTTP(S) URL on
+ * the vendor's registrable domain or an allowlisted trust portal tied to it.
+ * The agent reads pages a customer can steer, so off-domain URLs are dropped.
  */
 export function validateVendorUrl(
   url: string | null | undefined,
-  _vendorDomain: string,
-  _label: string,
+  vendorDomain: string,
+  label: string,
 ): string | null {
   if (!url) return null;
   const trimmed = url.trim();
@@ -95,7 +96,22 @@ export function validateVendorUrl(
   try {
     const u = new URL(candidate);
     if (!['http:', 'https:'].includes(u.protocol)) return null;
-    return u.toString();
+    const normalized = u.toString();
+    if (
+      !isUrlTiedToVendor({
+        url: normalized,
+        vendorDomain,
+        portalDomains: TRUSTED_PORTAL_DOMAINS,
+      })
+    ) {
+      logger.warn('Dropping research URL outside the vendor domain', {
+        label,
+        vendorDomain,
+        host: u.hostname,
+      });
+      return null;
+    }
+    return normalized;
   } catch {
     return null;
   }

@@ -18,6 +18,9 @@ jest.mock('./evidence-forms-notifier.service', () => ({
 jest.mock('../frameworks/frameworks-timeline.helper', () => ({
   checkAutoCompletePhases: jest.fn(),
 }));
+jest.mock('./evidence-form-submit-access', () => ({
+  assertCanSubmitEvidenceForm: jest.fn().mockResolvedValue(undefined),
+}));
 
 const mockFindMany = jest.fn();
 jest.mock('@db', () => ({

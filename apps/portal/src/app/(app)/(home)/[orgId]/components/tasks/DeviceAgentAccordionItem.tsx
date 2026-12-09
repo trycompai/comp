@@ -7,7 +7,8 @@ import {
   WINDOWS_FILENAME,
 } from '@/app/api/download-agent/constants';
 import { detectOSFromUserAgent, SupportedOS } from '@/utils/os';
-import type { Device, Member } from '@db';
+import type { PortalMember } from '@/lib/portal-policy-types';
+import type { Device } from '@db';
 import {
   Accordion,
   AccordionContent,
@@ -32,7 +33,7 @@ import type { FleetPolicy, Host } from '../../types';
 import { FleetPolicyItem } from './FleetPolicyItem';
 
 interface DeviceAgentAccordionItemProps {
-  member: Member;
+  member: PortalMember;
   host: Host | null;
   agentDevices: Device[];
   isLoading: boolean;

@@ -1,7 +1,7 @@
 'use client';
 
 import type { TrainingVideo } from '@/lib/data/training-videos';
-import type { EmployeeTrainingVideoCompletion, Member, Organization, Policy, User } from '@db';
+import type { EmployeeTrainingVideoCompletion, Member, Organization, User } from '@db';
 import {
   PageLayout,
   Stack,
@@ -15,11 +15,11 @@ import { useCallback, useState } from 'react';
 import type { DeviceWithChecks, FleetPolicy, Host } from '../../devices/types';
 import type { BackgroundCheckBillingStatus, BackgroundCheckRecord } from './backgroundCheckTypes';
 import { EmployeeBackgroundCheck } from './EmployeeBackgroundCheck';
-import { EmployeeDetails } from './EmployeeDetails';
+import { EmployeeDetails, type EmployeeNameChange } from './EmployeeDetails';
 import { EmployeeDevice } from './EmployeeDevice';
 import { EmployeePageHeader } from './EmployeePageHeader';
 import { EmployeeAccess } from './EmployeeAccess';
-import { EmployeePolicies } from './EmployeePolicies';
+import { EmployeePolicies, type EmployeePolicyStatus } from './EmployeePolicies';
 import { EmployeeHipaaTraining, EmployeeTrainingVideos } from './EmployeeTraining';
 import { isAuditorOnly } from './isAuditorOnly';
 import { OffboardingChecklist } from './OffboardingChecklist';
@@ -38,13 +38,15 @@ interface EmployeeProps {
   employee: Member & {
     user: User;
   };
-  policies: Policy[];
+  /** Null when the viewer lacks policy:read; the policies tab is hidden. */
+  policies: EmployeePolicyStatus[] | null;
   trainingVideos: (EmployeeTrainingVideoCompletion & {
     metadata: TrainingVideo;
   })[];
   fleetPolicies: FleetPolicy[];
   host: Host;
   canEdit: boolean;
+  nameChange?: EmployeeNameChange;
   organization: Pick<Organization, 'id' | 'securityTrainingStepEnabled' | 'deviceAgentStepEnabled'>;
   memberDevice: DeviceWithChecks | null;
   orgId: string;
@@ -63,6 +65,7 @@ export function Employee({
   fleetPolicies,
   host,
   canEdit,
+  nameChange,
   organization,
   memberDevice,
   orgId,
@@ -83,7 +86,7 @@ export function Employee({
 
   const availableTabs: EmployeeTab[] = [
     'details',
-    'policies',
+    ...(policies ? (['policies'] as EmployeeTab[]) : []),
     'training',
     ...(hasHipaaFramework ? (['hipaa'] as EmployeeTab[]) : []),
     'device',
@@ -153,7 +156,7 @@ export function Employee({
         <Stack gap="4">
           <TabsList variant="underline">
             <TabsTrigger value="details">Details</TabsTrigger>
-            <TabsTrigger value="policies">Policies</TabsTrigger>
+            {policies && <TabsTrigger value="policies">Policies</TabsTrigger>}
             <TabsTrigger value="training">Training Videos</TabsTrigger>
             {hasHipaaFramework && <TabsTrigger value="hipaa">HIPAA Training</TabsTrigger>}
             <TabsTrigger value="device">Device</TabsTrigger>
@@ -164,11 +167,13 @@ export function Employee({
             {employee.offboardDate && <TabsTrigger value="offboarding">Offboarding</TabsTrigger>}
           </TabsList>
           <TabsContent value="details">
-            <EmployeeDetails employee={employee} canEdit={canEdit} />
+            <EmployeeDetails employee={employee} canEdit={canEdit} nameChange={nameChange} />
           </TabsContent>
-          <TabsContent value="policies">
-            <EmployeePolicies employee={employee} policies={policies} />
-          </TabsContent>
+          {policies && (
+            <TabsContent value="policies">
+              <EmployeePolicies policies={policies} />
+            </TabsContent>
+          )}
           <TabsContent value="training">
             <EmployeeTrainingVideos
               employee={employee}

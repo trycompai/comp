@@ -19,7 +19,9 @@ import {
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
 import { RequirePermission } from '../auth/require-permission.decorator';
-import { OrganizationId } from '../auth/auth-context.decorator';
+import { AuthContext, OrganizationId } from '../auth/auth-context.decorator';
+import type { AuthContext as AuthContextType } from '../auth/types';
+import { callerHasPermission } from '../attachments/caller-permission';
 import { ControlsService } from './controls.service';
 import { CreateControlDto } from './dto/create-control.dto';
 import { LinkPoliciesDto } from './dto/link-policies.dto';
@@ -81,13 +83,27 @@ export class ControlsController {
 
   @Get(':id')
   @RequirePermission('control', 'read')
-  @ApiOperation({ summary: 'Get control detail with progress' })
+  @ApiOperation({
+    summary: 'Get control detail with progress',
+    description:
+      'Get one control with progress and summaries of its linked policies and tasks (id, name or title, status). Task descriptions are included for callers with task:read.',
+  })
   async findOne(
-    @OrganizationId() organizationId: string,
+    @AuthContext() authContext: AuthContextType,
     @Param('id') id: string,
     @Query('frameworkInstanceId') frameworkInstanceId?: string,
   ) {
-    return this.controlsService.findOne(id, organizationId, frameworkInstanceId);
+    const canReadTasks = await callerHasPermission({
+      authContext,
+      resource: 'task',
+      action: 'read',
+    });
+    return this.controlsService.findOne(
+      id,
+      authContext.organizationId,
+      frameworkInstanceId,
+      { canReadTasks },
+    );
   }
 
   @Post()

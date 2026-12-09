@@ -158,3 +158,32 @@ describe('choosing the organizations this device reports to', () => {
     expect(setAuthMock).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * The code in the browser redirect is not enough to sign in: only this agent holds the
+ * verifier whose hash went through the portal.
+ */
+describe('proof of possession for the sign-in code', () => {
+  it('sends only the challenge to the browser and the verifier only to the exchange', async () => {
+    const { createHash } = await import('node:crypto');
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ session_token: 'tok_test', user_id: 'usr_1' }))
+      .mockResolvedValueOnce(Response.json({ organizations: [{ organizationId: 'org_1', organizationName: 'Employer' }] }))
+      .mockImplementation(async () => Response.json({ deviceId: 'dev_1' }));
+    const { performLogin } = await import('./auth');
+    const login = performLogin(deviceInfo);
+    await vi.waitFor(() => expect(openExternalMock).toHaveBeenCalledTimes(1));
+    const authUrl = openExternalMock.mock.calls[0][0];
+    deliverCallback(authUrl);
+    await login;
+
+    const challenge = new URL(authUrl).searchParams.get('code_challenge');
+    expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const [exchangeUrl, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(exchangeUrl).toBe('https://api.test/v1/device-agent/exchange-code');
+    const body = JSON.parse(String(init.body));
+    expect(body.code).toBe('code_1');
+    expect(authUrl).not.toContain(body.code_verifier);
+    expect(createHash('sha256').update(body.code_verifier).digest('base64url')).toBe(challenge);
+  });
+});

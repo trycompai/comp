@@ -1,18 +1,19 @@
-import type { Policy, PolicyVersion } from '@db';
+import type { Member, Policy } from '@db';
 
-/** Only published employee-facing fields may cross the server/client boundary. */
+/** The member fields client components need: identifiers only. */
+export type PortalMember = Pick<Member, 'id' | 'organizationId'>;
+
+/**
+ * Only published employee-facing fields may cross the server/client boundary.
+ * Content and PDF are the published version's; acknowledgment is a boolean for
+ * the viewing member, never the list of other members who signed.
+ */
 export type PortalPolicy = Pick<
   Policy,
-  | 'id'
-  | 'organizationId'
-  | 'name'
-  | 'description'
-  | 'status'
-  | 'content'
-  | 'pdfUrl'
-  | 'displayFormat'
-  | 'signedBy'
-  | 'updatedAt'
+  'id' | 'organizationId' | 'name' | 'description' | 'status' | 'displayFormat' | 'updatedAt'
 > & {
-  currentVersion: Pick<PolicyVersion, 'id' | 'policyId' | 'content' | 'pdfUrl' | 'version'> | null;
+  content: Policy['content'];
+  pdfUrl: string | null;
+  versionId: string | null;
+  isAccepted: boolean;
 };

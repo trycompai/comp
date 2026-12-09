@@ -66,6 +66,11 @@ export class AuditLogInterceptor implements NestInterceptor {
     >(PERMISSIONS_KEY, [context.getHandler(), context.getClass()]);
 
     if (!requiredPermissions?.length) {
+      if (MUTATION_METHODS.has(method) && request.organizationId) {
+        this.logger.warn(
+          `Unaudited mutation: ${method} ${stripQuery(request.url)} has no permission metadata and no @SkipAuditLog`,
+        );
+      }
       return next.handle();
     }
 

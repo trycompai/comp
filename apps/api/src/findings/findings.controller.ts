@@ -11,6 +11,7 @@ import {
   UsePipes,
   ValidationPipe,
   BadRequestException,
+  Req,
 } from '@nestjs/common';
 import {
   ApiBody,
@@ -32,7 +33,12 @@ import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
 import { RequirePermission } from '../auth/require-permission.decorator';
 import { AuthContext } from '../auth/auth-context.decorator';
-import type { AuthContext as AuthContextType } from '../auth/types';
+import type {
+  AuthContext as AuthContextType,
+  AuthenticatedRequest,
+} from '../auth/types';
+import { ActingUserResolver } from '../auth/acting-user.service';
+import { callerHasPermission } from '../attachments/caller-permission';
 import { RolesService } from '../roles/roles.service';
 import { FindingsService } from './findings.service';
 import { CreateFindingDto } from './dto/create-finding.dto';
@@ -49,6 +55,7 @@ export class FindingsController {
   constructor(
     private readonly findingsService: FindingsService,
     private readonly rolesService: RolesService,
+    private readonly actingUser: ActingUserResolver,
   ) {}
 
   /**
@@ -247,33 +254,42 @@ export class FindingsController {
     @Param('id', ValidateFindingIdPipe) id: string,
     @Body() updateDto: UpdateFindingDto,
     @AuthContext() authContext: AuthContextType,
+    @Req() req: AuthenticatedRequest,
   ) {
-    if (!authContext.userId) {
-      throw new BadRequestException('User ID is required');
+    // Sessions, MCP and acting service tokens carry a user; API keys and other
+    // service tokens are attributed to the key creator or the org owner.
+    const acting = await this.actingUser.resolve(
+      req,
+      authContext.organizationId,
+    );
+    if (!acting.userId) {
+      throw new BadRequestException(
+        'Cannot attribute this update: your organization must have at least one active user with the "owner" role.',
+      );
     }
 
-    const [isPlatformAdmin, member, permissions] = await Promise.all([
+    const [isPlatformAdmin, memberId, canCreateFindings] = await Promise.all([
+      // Only a user's own credential carries platform-admin rights, never the
+      // attributed user of an API key.
       this.checkPlatformAdmin(authContext.userId),
-      db.member.findFirst({
-        where: {
-          userId: authContext.userId,
-          organizationId: authContext.organizationId,
-          deactivated: false,
-        },
+      this.resolveMemberId({
+        userId: acting.userId,
+        memberId: acting.memberId,
+        organizationId: authContext.organizationId,
       }),
-      this.rolesService.resolvePermissions(
-        authContext.organizationId,
-        authContext.userRoles || [],
-      ),
+      // Scopes for API keys and service tokens, roles for sessions and MCP.
+      callerHasPermission({
+        authContext,
+        resource: 'finding',
+        action: 'create',
+      }),
     ]);
 
-    if (!member) {
+    if (!memberId) {
       throw new BadRequestException(
         'User is not a member of this organization',
       );
     }
-
-    const canCreateFindings = permissions.finding?.includes('create') ?? false;
 
     return await this.findingsService.update(
       authContext.organizationId,
@@ -281,8 +297,8 @@ export class FindingsController {
       updateDto,
       canCreateFindings,
       isPlatformAdmin,
-      authContext.userId,
-      member.id,
+      acting.userId,
+      memberId,
     );
   }
 
@@ -334,6 +350,23 @@ export class FindingsController {
       authContext.organizationId,
       id,
     );
+  }
+
+  private async resolveMemberId({
+    userId,
+    memberId,
+    organizationId,
+  }: {
+    userId: string;
+    memberId?: string;
+    organizationId: string;
+  }): Promise<string | null> {
+    if (memberId) return memberId;
+    const member = await db.member.findFirst({
+      where: { userId, organizationId, deactivated: false },
+      select: { id: true },
+    });
+    return member?.id ?? null;
   }
 
   private async checkPlatformAdmin(userId?: string): Promise<boolean> {

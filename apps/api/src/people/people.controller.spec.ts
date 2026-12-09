@@ -7,6 +7,7 @@ import type { AuthContext } from '../auth/types';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
 import { PeopleController } from './people.controller';
+import { describeMemberNameChange } from './utils/member-name-change';
 import { BadRequestException } from '@nestjs/common';
 
 // Mock @db to avoid PrismaClient initialization in controller tests
@@ -62,6 +63,10 @@ jest.mock('@trycompai/auth', () => ({
     control: ['create', 'read', 'update', 'delete'],
   },
   BUILT_IN_ROLE_PERMISSIONS: {},
+}));
+
+jest.mock('./utils/member-name-change', () => ({
+  describeMemberNameChange: jest.fn(),
 }));
 
 describe('PeopleController', () => {
@@ -247,6 +252,10 @@ describe('PeopleController', () => {
         user: { name: 'Alice', email: 'alice@test.com' },
       };
       mockPeopleService.findById.mockResolvedValue(person);
+      jest.mocked(describeMemberNameChange).mockResolvedValue({
+        canRename: false,
+        renameBlockedReason: 'shared',
+      });
 
       const result = await controller.getPersonById(
         'mem_1',
@@ -256,6 +265,17 @@ describe('PeopleController', () => {
 
       expect(result).toMatchObject(person);
       expect(result.authType).toBe('session');
+      expect(result).toMatchObject({
+        canRename: false,
+        renameBlockedReason: 'shared',
+      });
+      expect(describeMemberNameChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: 'org_123',
+          targetMember: person,
+          actor: expect.objectContaining({ userId: 'usr_123' }),
+        }),
+      );
       expect(peopleService.findById).toHaveBeenCalledWith('mem_1', 'org_123');
     });
   });

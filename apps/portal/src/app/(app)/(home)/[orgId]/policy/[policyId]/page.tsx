@@ -1,5 +1,6 @@
 import { auth } from '@/app/lib/auth';
 import { getPortalPolicy, getPortalPolicyMember } from '@/lib/portal-policy-access';
+import { toPortalPolicyView } from '@/lib/portal-policy-view';
 import {
   Badge,
   Breadcrumb,
@@ -41,14 +42,15 @@ export default async function PolicyPage({
   const member = await getPortalPolicyMember({ userId: session.user.id, organizationId: orgId });
   if (!member) redirect('/');
 
-  const policy = await getPortalPolicy({
+  const policyRow = await getPortalPolicy({
     policyId,
     organizationId: orgId,
     department: member.department,
   });
-  if (!policy) redirect(`/${orgId}`);
+  if (!policyRow) redirect(`/${orgId}`);
 
-  const isAccepted = policy.signedBy.includes(member.id);
+  const policy = toPortalPolicyView({ policy: policyRow, memberId: member.id });
+  const isAccepted = policy.isAccepted;
 
   return (
     <PageLayout>
