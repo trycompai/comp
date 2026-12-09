@@ -43,7 +43,6 @@ export class BrowserAuthProfileService {
     ),
     private readonly profileContexts: BrowserAuthProfileContextService = new BrowserAuthProfileContextService(
       sessions,
-      orgContexts,
     ),
   ) {}
 

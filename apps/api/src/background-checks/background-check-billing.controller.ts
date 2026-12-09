@@ -12,6 +12,7 @@ import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
 import { RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthContext as AuthContextType } from '../auth/types';
+import { filterBillingStatusForCaller } from '../billing/billing-status-access';
 import { BackgroundCheckBillingService } from './background-check-billing.service';
 import {
   BackgroundCheckBillingPortalDto,
@@ -28,9 +29,19 @@ export class BackgroundCheckBillingController {
 
   @Get('status')
   @RequirePermission('organization', 'read')
-  @ApiOperation({ summary: 'Get background check billing status' })
-  async getStatus(@OrganizationId() organizationId: string) {
-    return this.billingService.getStatus(organizationId);
+  @ApiOperation({
+    summary: 'Get background check billing status',
+    description:
+      'Returns plan allowances and credit balances. Billing profile and invoices need organization:update; usage rows need member:read or pentest:read.',
+  })
+  async getStatus(
+    @OrganizationId() organizationId: string,
+    @AuthContext() authContext: AuthContextType,
+  ) {
+    return filterBillingStatusForCaller({
+      status: await this.billingService.getStatus(organizationId),
+      authContext,
+    });
   }
 
   @Post('setup-session')

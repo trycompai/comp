@@ -1,6 +1,8 @@
 import { getFeatureFlags } from '@/app/posthog';
 import { filterAppAccessMembers } from '@/lib/compliance';
 import { serverApi } from '@/lib/api-server';
+import { hasPermission } from '@/lib/permissions';
+import { resolveCurrentUserPermissions } from '@/lib/permissions.server';
 import { auth } from '@/utils/auth';
 import type {
   AuditLog,
@@ -45,15 +47,20 @@ export default async function PolicyDetails({
   params: Promise<{ policyId: string; orgId: string }>;
 }) {
   const { policyId, orgId } = await params;
+  const permissions = await resolveCurrentUserPermissions(orgId);
+  const canReadControls = !!permissions && hasPermission(permissions, 'control', 'read');
+  const emptyControls = { data: { mappedControls: [], allControls: [] } };
 
   const [policyRes, membersRes, controlsRes, activityRes, versionsRes] =
     await Promise.all([
       serverApi.get<PolicyDetail>(`/v1/policies/${policyId}`),
       serverApi.get<{ data: (Member & { user: User })[] }>('/v1/people'),
-      serverApi.get<{
-        mappedControls: MappedControl[];
-        allControls: MappedControl[];
-      }>(`/v1/policies/${policyId}/controls`),
+      canReadControls
+        ? serverApi.get<{
+            mappedControls: MappedControl[];
+            allControls: MappedControl[];
+          }>(`/v1/policies/${policyId}/controls`)
+        : Promise.resolve(emptyControls),
       serverApi.get<{ data: AuditLogWithRelations[] }>(
         `/v1/audit-logs?entityType=policy&entityId=${policyId}`,
       ),

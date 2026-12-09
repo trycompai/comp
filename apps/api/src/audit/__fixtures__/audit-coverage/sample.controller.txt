@@ -1,0 +1,22 @@
+// Fixture read as text by audit-coverage.spec.ts; never compiled into the app.
+@Controller({ path: 'sample', version: '1' })
+@UseGuards(HybridAuthGuard, PermissionGuard)
+export class SampleController {
+  @Post('audited')
+  @RequirePermission('task', 'create')
+  audited() {}
+
+  @Delete('skipped')
+  @SkipAuditLog()
+  skipped() {}
+
+  @Patch('unaudited')
+  unaudited() {}
+
+  @Post('public')
+  @Public()
+  open() {}
+
+  @Get('read')
+  read() {}
+}

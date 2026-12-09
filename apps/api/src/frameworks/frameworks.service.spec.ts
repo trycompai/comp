@@ -252,7 +252,9 @@ describe('FrameworksService', () => {
 
       const result = await service.getScores('org_1', 'user_1');
 
-      expect(getOverviewScores).toHaveBeenCalledWith('org_1');
+      expect(getOverviewScores).toHaveBeenCalledWith('org_1', {
+        canReadFindings: false,
+      });
       expect(getCurrentMember).toHaveBeenCalledWith('org_1', 'user_1');
       expect(result).toEqual({
         ...mockScores,
@@ -267,12 +269,76 @@ describe('FrameworksService', () => {
 
       const result = await service.getScores('org_1');
 
-      expect(getOverviewScores).toHaveBeenCalledWith('org_1');
+      expect(getOverviewScores).toHaveBeenCalledWith('org_1', {
+        canReadFindings: false,
+      });
       expect(getCurrentMember).not.toHaveBeenCalled();
       expect(result).toEqual({
         ...mockScores,
         currentMember: null,
       });
+    });
+
+    it('passes canReadFindings through to the scores helper', async () => {
+      (getOverviewScores as jest.Mock).mockResolvedValue({});
+      await service.getScores('org_1', undefined, { canReadFindings: true });
+      expect(getOverviewScores).toHaveBeenCalledWith('org_1', {
+        canReadFindings: true,
+      });
+    });
+  });
+
+  describe('related task rows under framework:read', () => {
+    const TASK_SUMMARY = { id: true, title: true, status: true };
+
+    beforeEach(() => {
+      (mockDb.task.findMany as jest.Mock).mockResolvedValue([]);
+      (mockDb.requirementMap.findMany as jest.Mock).mockResolvedValue([]);
+      (mockDb.evidenceSubmission.findMany as jest.Mock).mockResolvedValue([]);
+      (mockDb.evidenceFormSetting.findMany as jest.Mock).mockResolvedValue([]);
+      (mockDb.customRequirement.findMany as jest.Mock).mockResolvedValue([
+        { id: 'creq_1', name: 'R1', identifier: 'R1', description: '' },
+      ]);
+    });
+
+    it('findOne selects task summaries, not full rows', async () => {
+      (mockDb.frameworkInstance.findUnique as jest.Mock).mockResolvedValue({
+        id: 'fi_custom',
+        organizationId: 'org_A',
+        frameworkId: null,
+        customFrameworkId: 'cfrm_A',
+        customFramework: { id: 'cfrm_A', name: 'A Custom' },
+        framework: null,
+        requirementsMapped: [],
+      });
+
+      await service.findOne('fi_custom', 'org_A');
+
+      const args = (mockDb.task.findMany as jest.Mock).mock.calls[0][0];
+      expect(args.include).toBeUndefined();
+      expect(args.select).toEqual(
+        expect.objectContaining(TASK_SUMMARY),
+      );
+      expect(Object.keys(args.select).sort()).toEqual(
+        ['frameworkControlLinks', 'id', 'status', 'title'],
+      );
+    });
+
+    it('findRequirement selects task summaries, not full rows', async () => {
+      (mockDb.frameworkInstance.findUnique as jest.Mock).mockResolvedValue({
+        id: 'fi_custom',
+        frameworkId: null,
+        customFrameworkId: 'cfrm_A',
+        currentVersionId: null,
+      });
+
+      await service.findRequirement('fi_custom', 'creq_1', 'org_A');
+
+      const args = (mockDb.task.findMany as jest.Mock).mock.calls[0][0];
+      expect(args.include).toBeUndefined();
+      expect(Object.keys(args.select).sort()).toEqual(
+        ['frameworkControlLinks', 'id', 'status', 'title'],
+      );
     });
   });
 

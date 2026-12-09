@@ -3,11 +3,16 @@ import { VendorsService } from './vendors.service';
 
 jest.mock('@db', () => ({
   db: { globalVendors: { findMany: jest.fn() } },
-  Prisma: {},
+  Prisma: { DbNull: 'DbNull' },
   TaskItemPriority: {},
   TaskItemStatus: {},
 }));
-jest.mock('@trigger.dev/sdk', () => ({ tasks: { trigger: jest.fn() } }));
+jest.mock('@trigger.dev/sdk', () => ({
+  tasks: {
+    trigger: jest.fn(),
+    batchTrigger: jest.fn(async () => ({ batchId: 'batch_1' })),
+  },
+}));
 jest.mock('../trigger/vendor/vendor-risk-assessment/assignee', () => ({}));
 jest.mock('../risks/strategy-descriptions', () => ({}));
 jest.mock('../utils/org-participation', () => ({}));
@@ -57,4 +62,26 @@ describe('VendorsService.searchGlobal over tenant-submitted rows', () => {
       ]);
     },
   );
+});
+
+describe('VendorsService.triggerVendorRiskAssessments skip check', () => {
+  it("still researches when only another tenant's unapproved row has data", async () => {
+    const rows: Row[] = [
+      { website: 'https://acme.com', tenantSubmitted: true, approved: false },
+    ];
+    findMany.mockImplementation(
+      async ({ where }: { where: Record<string, unknown> }) =>
+        rows.filter((row) => matches(row, where)),
+    );
+
+    const result = await new VendorsService().triggerVendorRiskAssessments({
+      organizationId: 'org_b',
+      withResearch: false,
+      vendors: [
+        { vendorId: 'vnd_b', vendorName: 'Acme', vendorWebsite: 'https://acme.com' },
+      ],
+    });
+
+    expect(result.triggered).toBe(1);
+  });
 });

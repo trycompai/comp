@@ -13,7 +13,8 @@ export class CreateAttachmentDto extends UploadAttachmentDto {
   entityId: string;
 
   @ApiProperty({
-    description: 'Type of entity the attachment belongs to',
+    description:
+      'Type of entity the attachment belongs to. This route accepts task, vendor and risk only.',
     enum: AttachmentEntityType,
     enumName: 'AttachmentEntityType',
     example: AttachmentEntityType.task,

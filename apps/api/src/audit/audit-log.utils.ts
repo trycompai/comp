@@ -433,7 +433,7 @@ export function extractEntityId(
   responseBody: unknown,
 ): string | null {
   const params = (request as any).params;
-  const paramId = params?.id || params?.taskId;
+  const paramId = params?.id || params?.taskId || params?.submissionId;
   if (paramId) return paramId;
 
   if (method === 'POST' && responseBody && typeof responseBody === 'object') {

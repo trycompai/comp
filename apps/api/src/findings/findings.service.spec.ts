@@ -153,6 +153,7 @@ describe('FindingsService.update (status transition rules)', () => {
   const auditService = {
     logFindingStatusChanged: jest.fn(),
     logFindingContentChanged: jest.fn(),
+    logFindingContentUpdated: jest.fn(),
     logFindingTypeChanged: jest.fn(),
   };
   const notifier = {
@@ -226,6 +227,51 @@ describe('FindingsService.update (status transition rules)', () => {
 
   it('allows platform admin to set any status', async () => {
     await svc.update('org_1', 'fnd_1', { status: 'closed' as never }, false, true, 'usr_1', 'mem_1');
+    expect(mockDb.finding.update).toHaveBeenCalled();
+  });
+
+  it.each([
+    { content: 'Rewritten by auditee' },
+    { type: 'iso27001' as never },
+  ])('refuses %o without finding:create', async (change) => {
+    await expect(
+      svc.update('org_1', 'fnd_1', change, false, false, 'usr_1', 'mem_1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(mockDb.finding.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a status change that carries content without finding:create', async () => {
+    await expect(
+      svc.update(
+        'org_1',
+        'fnd_1',
+        { status: 'ready_for_review' as never, content: 'x' },
+        false,
+        false,
+        'usr_1',
+        'mem_1',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('still lets finding:update-only callers change severity', async () => {
+    await svc.update('org_1', 'fnd_1', { severity: 'high' as never }, false, false, 'usr_1', 'mem_1');
+    expect(mockDb.finding.update).toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, false],
+    [false, true],
+  ])('allows content and type edits (canCreate=%s, platformAdmin=%s)', async (canCreate, admin) => {
+    await svc.update(
+      'org_1',
+      'fnd_1',
+      { content: 'Edited', type: 'iso27001' as never },
+      canCreate,
+      admin,
+      'usr_1',
+      'mem_1',
+    );
     expect(mockDb.finding.update).toHaveBeenCalled();
   });
 });

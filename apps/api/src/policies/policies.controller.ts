@@ -33,16 +33,16 @@ import {
   ApiExtraModels,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '../app/s3';
 import { openai } from '@ai-sdk/openai';
 import { streamText, convertToModelMessages, type UIMessage } from 'ai';
 import { db } from '@db';
-import {
-  DeleteObjectCommand,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3';
 import { refuseRemoteDownloads } from '../assistant-chat/refuse-remote-downloads';
 import { auth as triggerAuth, tasks } from '@trigger.dev/sdk';
 import type { updatePolicy } from '../trigger/policies/update-policy';
@@ -265,7 +265,10 @@ export class PoliciesController {
   }
 
   @Get(':id/controls')
-  @RequirePermission('policy', 'read')
+  @RequirePermissions([
+    { resource: 'policy', actions: ['read'] },
+    { resource: 'control', actions: ['read'] },
+  ])
   @ApiOperation({ summary: 'Get mapped and all controls for a policy' })
   @ApiParam(POLICY_PARAMS.policyId)
   async getPolicyControls(

@@ -145,6 +145,24 @@ describe('AuthController.getMe — pending invitation', () => {
     expect(res.pendingInvitation).toBeNull();
   });
 
+  it('asks only for promptable invitations', async () => {
+    mockUser({ emailVerified: true });
+
+    await controller.getMe(sessionContext());
+
+    // Declined organizations and expired invitations never prompt again.
+    expect(mockInvitationFindFirst).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        status: 'pending',
+        expiresAt: { gt: expect.any(Date) },
+        organization: {
+          invitations: { none: expect.objectContaining({ status: 'rejected' }) },
+        },
+      }),
+      select: { id: true },
+    });
+  });
+
   it('keeps the user response shape unchanged', async () => {
     mockUser({ emailVerified: true });
 

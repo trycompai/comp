@@ -7,6 +7,7 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
+import { SkipAuditLog } from '../audit/skip-audit-log.decorator';
 import { AuthContext, OrganizationId } from '../auth/auth-context.decorator';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import type { AuthContext as AuthContextType } from '../auth/types';
@@ -41,6 +42,7 @@ export class UploadsController {
   constructor(private readonly uploadsService: UploadsService) {}
 
   @Post('presign')
+  @SkipAuditLog()
   // Keep this description <= 240 chars: operation descriptions are trimmed to
   // 240 by toOperationDescription() in openapi/seo-text.ts, and a longer string
   // gets cut mid-sentence (dropping the all-important "pass the s3Key" step).

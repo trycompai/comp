@@ -21,6 +21,8 @@ import type {
   BackgroundCheckRecord,
 } from './components/backgroundCheckTypes';
 import { Employee } from './components/Employee';
+import type { EmployeeNameChange } from './components/EmployeeDetails';
+import { getEmployeePolicyStatuses } from './get-employee-policy-statuses';
 
 const MDM_POLICY_ID = -9999;
 
@@ -54,8 +56,13 @@ export default async function EmployeeDetailsPage({
     hipaaCompletion,
     backgroundCheckRes,
     backgroundCheckBillingRes,
+    personRes,
   ] = await Promise.all([
-    getPoliciesTasks(orgId),
+    getEmployeePolicyStatuses({
+      orgId,
+      employeeId,
+      viewerRole: currentUserMember?.role,
+    }),
     getTrainingVideos(employeeId),
     getEmployee({ employeeId, orgId }),
     db.employeeTrainingVideoCompletion.findFirst({
@@ -63,6 +70,7 @@ export default async function EmployeeDetailsPage({
     }),
     serverApi.get<BackgroundCheckRecord | null>(`/v1/people/${employeeId}/background-check`),
     serverApi.get<BackgroundCheckBillingStatus>('/v1/background-check-billing/status'),
+    serverApi.get<EmployeeNameChange>(`/v1/people/${employeeId}`),
   ]);
 
   // If employee doesn't exist, show 404 page
@@ -101,6 +109,14 @@ export default async function EmployeeDetailsPage({
       fleetPolicies={fleetPolicies}
       host={device}
       canEdit={canEditMembers}
+      nameChange={
+        personRes.data
+          ? {
+              canRename: personRes.data.canRename === true,
+              renameBlockedReason: personRes.data.renameBlockedReason ?? null,
+            }
+          : undefined
+      }
       organization={organization}
       memberDevice={memberDevice}
       orgId={orgId}
@@ -138,22 +154,6 @@ const getEmployee = async ({ employeeId, orgId }: { employeeId: string; orgId: s
   });
 
   return employee;
-};
-
-const getPoliciesTasks = async (orgId: string) => {
-  const policies = await db.policy.findMany({
-    where: {
-      organizationId: orgId,
-      status: 'published',
-      isRequiredToSign: true,
-      isArchived: false,
-    },
-    orderBy: {
-      name: 'asc',
-    },
-  });
-
-  return policies;
 };
 
 const getTrainingVideos = async (employeeId: string) => {

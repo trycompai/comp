@@ -1162,4 +1162,17 @@ describe('PoliciesController', () => {
       ).rejects.toThrow('Policy not found');
     });
   });
+
+  describe('getPolicyControls permissions', () => {
+    it('requires control:read in addition to policy:read', () => {
+      const required = Reflect.getMetadata(
+        'required_permissions',
+        PoliciesController.prototype.getPolicyControls,
+      );
+      expect(required).toEqual([
+        { resource: 'policy', actions: ['read'] },
+        { resource: 'control', actions: ['read'] },
+      ]);
+    });
+  });
 });

@@ -12,13 +12,44 @@ const SIX_MONTHS_MS = 6 * 30 * 24 * 60 * 60 * 1000;
 
 export { computeFrameworkComplianceScore } from './frameworks-compliance-score.helper';
 
-export async function getOverviewScores(organizationId: string) {
+const policySummary = (p: {
+  id: string;
+  name: string;
+  status: string;
+  signedBy: string[];
+}) => ({
+  id: p.id,
+  name: p.name,
+  status: p.status,
+  signedByCount: p.signedBy.length,
+});
+
+/**
+ * Overview scores under framework:read. Related policy and task rows are
+ * summaries (id, name or title, status, and for policies the acknowledgment
+ * count, never the member ids); findings come only with finding:read.
+ */
+export async function getOverviewScores(
+  organizationId: string,
+  { canReadFindings = false }: { canReadFindings?: boolean } = {},
+) {
   const [allPolicies, allTasks, employees, onboarding, org, hipaaInstance] =
     await Promise.all([
       db.policy.findMany({
         where: { organizationId, isArchived: false, archivedAt: null },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          isRequiredToSign: true,
+          isArchived: true,
+          signedBy: true,
+        },
       }),
-      db.task.findMany({ where: { organizationId, archivedAt: null } }),
+      db.task.findMany({
+        where: { organizationId, archivedAt: null },
+        select: { id: true, title: true, status: true },
+      }),
       db.member.findMany({
         where: {
           organizationId,
@@ -80,9 +111,9 @@ export async function getOverviewScores(organizationId: string) {
     policies: {
       total: allPolicies.length,
       published: publishedPolicies.length,
-      draftPolicies,
-      policiesInReview,
-      unpublishedPolicies,
+      draftPolicies: draftPolicies.map(policySummary),
+      policiesInReview: policiesInReview.map(policySummary),
+      unpublishedPolicies: unpublishedPolicies.map(policySummary),
     },
     tasks: {
       total: allTasks.length,
@@ -92,7 +123,9 @@ export async function getOverviewScores(organizationId: string) {
     people,
     onboardingTriggerJobId: onboarding?.triggerJobCompleted ? null : (onboarding?.triggerJobId ?? null),
     documents: await computeDocumentsScore(organizationId),
-    findings: await getOrganizationFindings(organizationId),
+    findings: canReadFindings
+      ? await getOrganizationFindings(organizationId)
+      : [],
   };
 }
 

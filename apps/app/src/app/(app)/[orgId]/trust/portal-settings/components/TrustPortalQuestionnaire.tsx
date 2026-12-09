@@ -85,7 +85,11 @@ export function TrustPortalQuestionnaire({ initialEnabled, orgId }: TrustPortalQ
         <h3 className="text-lg font-medium">Security Questionnaire</h3>
         <p className="text-sm text-muted-foreground">
           When visible, visitors to your public trust portal can submit a security questionnaire and
-          receive AI-assisted answers drawn from your policy library.
+          receive AI-assisted answers. The questionnaire is off until an admin turns it on.
+        </p>
+        <p className="text-sm text-muted-foreground">
+          External answers are drawn only from your published policies and manual answers. Context
+          Hub entries and knowledge-base documents are never used.
         </p>
         <p className="text-sm text-muted-foreground">
           Hide it if you'd rather review answers before they reach customers — hiding removes the

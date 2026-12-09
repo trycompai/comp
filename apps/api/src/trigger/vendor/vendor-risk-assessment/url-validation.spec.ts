@@ -110,10 +110,22 @@ describe('validateVendorUrl', () => {
     ).toBe('https://wix.com/privacy');
   });
 
-  it('accepts URLs from any domain (domain filtering removed — trusts AI agent)', () => {
+  it('drops URLs outside the vendor domain', () => {
     expect(
       validateVendorUrl('https://x.com/privacy', 'wix.com', 'privacy'),
-    ).toBe('https://x.com/privacy');
+    ).toBe(null);
+    expect(
+      validateVendorUrl('https://wix.com.evil.example/', 'wix.com', 'trust'),
+    ).toBe(null);
+  });
+
+  it('accepts an allowlisted trust portal tied to the vendor only', () => {
+    expect(
+      validateVendorUrl('https://wix.trust.page/', 'wix.com', 'trust'),
+    ).toBe('https://wix.trust.page/');
+    expect(
+      validateVendorUrl('https://notwix.trust.page/', 'wix.com', 'trust'),
+    ).toBe(null);
   });
 
   it('returns null for empty/null input', () => {

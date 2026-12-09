@@ -12,7 +12,13 @@ import { Prisma } from '@db';
 import type { TriggerVendorRiskAssessmentVendorDto } from './dto/trigger-vendor-risk-assessment.dto';
 import { resolveTaskCreatorAndAssignee } from '../trigger/vendor/vendor-risk-assessment/assignee';
 import { resolveStrategyDescriptionUpdate } from '../risks/strategy-descriptions';
+import { ASSIGNEE_DISPLAY_SELECT } from '../risks/assignee-display-select';
 import { isMemberOrgParticipant } from '../utils/org-participation';
+import {
+  resolveVendorAssessment,
+  TRUSTED_SHARED_VENDOR_WHERE,
+  withoutUnreviewedAssessment,
+} from './vendor-assessment-source';
 
 const normalizeWebsite = (
   website: string | null | undefined,
@@ -92,7 +98,7 @@ export class VendorsService {
       orderBy: { company_name: 'asc' },
     });
 
-    return { vendors };
+    return { vendors: vendors.map(withoutUnreviewedAssessment) };
   }
 
   async findAllByOrganization(organizationId: string) {
@@ -101,18 +107,7 @@ export class VendorsService {
         where: { organizationId },
         orderBy: { createdAt: 'desc' },
         include: {
-          assignee: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  name: true,
-                  email: true,
-                  image: true,
-                },
-              },
-            },
-          },
+          assignee: { select: ASSIGNEE_DISPLAY_SELECT },
           // Linked task statuses are needed by the vendors table to compute
           // the current (interpolated) severity score so the residual badge
           // reflects treatment progress, not just the static residual
@@ -142,18 +137,7 @@ export class VendorsService {
           organizationId,
         },
         include: {
-          assignee: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  name: true,
-                  email: true,
-                  image: true,
-                },
-              },
-            },
-          },
+          assignee: { select: ASSIGNEE_DISPLAY_SELECT },
           tasks: {
             select: {
               id: true,
@@ -173,43 +157,32 @@ export class VendorsService {
 
       // Fetch risk assessment from GlobalVendors if vendor has a website
       const domain = extractDomain(vendor.website);
-      let globalVendorData: {
-        website: string;
-        riskAssessmentData: Prisma.JsonValue;
-        riskAssessmentVersion: string | null;
-        riskAssessmentUpdatedAt: Date | null;
-      } | null = null;
-
-      if (domain) {
-        const duplicates = await db.globalVendors.findMany({
-          where: {
-            website: {
-              contains: domain,
+      const sharedRows = domain
+        ? await db.globalVendors.findMany({
+            where: {
+              website: {
+                contains: domain,
+              },
+              ...TRUSTED_SHARED_VENDOR_WHERE,
             },
-          },
-          select: {
-            website: true,
-            riskAssessmentData: true,
-            riskAssessmentVersion: true,
-            riskAssessmentUpdatedAt: true,
-          },
-          orderBy: [{ riskAssessmentUpdatedAt: 'desc' }, { createdAt: 'desc' }],
-        });
+            select: {
+              website: true,
+              approved: true,
+              tenantSubmitted: true,
+              riskAssessmentData: true,
+              riskAssessmentVersion: true,
+              riskAssessmentUpdatedAt: true,
+            },
+            orderBy: [
+              { riskAssessmentUpdatedAt: 'desc' },
+              { createdAt: 'desc' },
+            ],
+          })
+        : [];
 
-        // Prefer record WITH risk assessment data (most recent)
-        globalVendorData =
-          duplicates.find((gv) => gv.riskAssessmentData !== null) ??
-          duplicates[0] ??
-          null;
-      }
-
-      // Merge GlobalVendors risk assessment data into response
       const vendorWithRiskAssessment = {
         ...vendor,
-        riskAssessmentData: globalVendorData?.riskAssessmentData ?? null,
-        riskAssessmentVersion: globalVendorData?.riskAssessmentVersion ?? null,
-        riskAssessmentUpdatedAt:
-          globalVendorData?.riskAssessmentUpdatedAt ?? null,
+        ...resolveVendorAssessment({ vendor, sharedRows }),
       };
 
       this.logger.log(`Retrieved vendor: ${vendor.name} (${id})`);
@@ -391,6 +364,8 @@ export class VendorsService {
             OR: uniqueDomains.map((domain) => ({
               website: { contains: domain },
             })),
+            // A row another tenant submitted is no reason to skip this org's research.
+            AND: [TRUSTED_SHARED_VENDOR_WHERE],
             // Json fields require Prisma null sentinels (DbNull/JsonNull), not literal null
             riskAssessmentData: { not: Prisma.DbNull },
           },

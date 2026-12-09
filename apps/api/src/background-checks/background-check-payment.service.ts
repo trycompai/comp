@@ -13,7 +13,11 @@ export class BackgroundCheckPaymentService {
     private readonly entitlements: BillingEntitlementsService,
   ) {}
 
-  async charge(params: { organizationId: string; memberId: string }): Promise<{
+  async charge(params: {
+    organizationId: string;
+    memberId: string;
+    requestId: string;
+  }): Promise<{
     paymentIntentId: string | null;
     invoiceId: string | null;
     status: string;
@@ -24,7 +28,7 @@ export class BackgroundCheckPaymentService {
       await this.entitlements.tryConsumeIncludedUsageForProduct({
         organizationId: params.organizationId,
         productKey: 'background_check',
-        sourceResourceId: params.memberId,
+        sourceResourceId: params.requestId,
       });
 
     if (includedUsage.status === 'consumed') {
@@ -55,6 +59,7 @@ export class BackgroundCheckPaymentService {
   async refund(params: {
     organizationId: string;
     memberId: string;
+    requestId: string;
     paymentIntentId: string | null;
   }): Promise<string | null> {
     if (!params.paymentIntentId) {
@@ -62,7 +67,7 @@ export class BackgroundCheckPaymentService {
         await this.entitlements.refundIncludedUsageForProduct({
           organizationId: params.organizationId,
           productKey: 'background_check',
-          sourceResourceId: params.memberId,
+          sourceResourceId: params.requestId,
           reason: 'background_check_failed',
         });
       } catch (error) {
@@ -71,6 +76,7 @@ export class BackgroundCheckPaymentService {
           {
             organizationId: params.organizationId,
             memberId: params.memberId,
+            requestId: params.requestId,
             error: error instanceof Error ? error.message : 'Unknown error',
           },
         );

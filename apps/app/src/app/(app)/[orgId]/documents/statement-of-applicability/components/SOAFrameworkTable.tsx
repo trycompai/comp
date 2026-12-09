@@ -8,6 +8,7 @@ import { useSOADocument } from '../hooks/useSOADocument';
 import type { Member, User } from '@db';
 import { SOADocumentInfo } from './SOADocumentInfo';
 import { SOAPendingApprovalAlert } from './SOAPendingApprovalAlert';
+import { resolveSoaApprovalState } from './soa-approval';
 import { SubmitApprovalDialog } from './SubmitApprovalDialog';
 import { SOATable } from './SOATable';
 import type { SOAFieldSavePayload, SOATableAnswerData } from './EditableSOAFields';
@@ -111,7 +112,14 @@ export function SOAFrameworkTable({
   const derivedApprover = derivedApproverId
     ? ownerAdminMembers.find((m) => m.id === derivedApproverId) ?? approver
     : null;
-  const derivedCanCurrentUserApprove = derivedIsPendingApproval && derivedApproverId === currentMemberId;
+  const { canCurrentUserApprove: derivedCanCurrentUserApprove, isApproverIneligible } =
+    resolveSoaApprovalState({
+      isPendingApproval: derivedIsPendingApproval,
+      approverId: derivedApproverId,
+      currentMemberId,
+      currentMemberIsOwnerOrAdmin: canApprove,
+      ownerAdminMemberIds: ownerAdminMembers.map((m) => m.id),
+    });
 
   const columns = configuration.columns as SOAColumn[];
   const questions = configuration.questions as SOAQuestion[];
@@ -316,6 +324,7 @@ export function SOAFrameworkTable({
           currentMemberId={currentMemberId}
           approverId={derivedApproverId ?? null}
           canCurrentUserApprove={derivedCanCurrentUserApprove}
+          isApproverIneligible={isApproverIneligible}
           isApproving={isApproving}
           isDeclining={isDeclining}
           onApprove={handleApprove}

@@ -7,6 +7,7 @@ import {
   normalizeUrl,
   setupFirecrawlClient,
 } from './firecrawl-agent-shared';
+import { tenantVendorDataBlock } from './research-input';
 
 const newsResponseSchema = {
   type: 'object' as const,
@@ -61,9 +62,12 @@ export async function firecrawlResearchNews(params: {
   if (!setup) return null;
 
   const { firecrawlClient, origin } = setup;
-  const { vendorName, vendorWebsite } = params;
+  const { vendorName } = params;
+  const vendorWebsite = origin;
 
-  const prompt = `Find recent news articles (last 12 months) about the company "${vendorName}" (${vendorWebsite}).
+  const prompt = `Find recent news articles (last 12 months) about the company identified below.
+
+${tenantVendorDataBlock({ vendorName, vendorOrigin: origin })}
 
 Prioritize these categories (from most to least important):
 1. **Security incidents**: Data breaches, vulnerabilities, security failures, incident reports

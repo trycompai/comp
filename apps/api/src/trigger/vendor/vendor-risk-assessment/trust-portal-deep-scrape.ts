@@ -8,6 +8,7 @@ import type {
   VendorRiskAssessmentCertificationStatus,
 } from './agent-types';
 import { isKnownThirdPartyPortalHost } from './url-validation';
+import { tenantVendorDataBlock } from './research-input';
 import {
   discoverSectionUrls,
   MAX_SECTION_URLS,
@@ -50,13 +51,13 @@ function truncateMarkdown(input: string): string {
   return input.slice(0, MARKDOWN_TRUNCATE_LIMIT);
 }
 
-function buildExtractionPrompt(args: {
+export function buildExtractionPrompt(args: {
   vendorName: string;
   combinedMarkdown: string;
 }): string {
   return `You are extracting security and compliance certifications from a vendor's trust center page.
 
-Vendor: ${args.vendorName}
+${tenantVendorDataBlock({ vendorName: args.vendorName })}
 
 Rules:
 - Only return certifications that are explicitly listed in the markdown below.

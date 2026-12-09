@@ -23,6 +23,12 @@ model Vendor {
   trustPortalOrder  Int?
   complianceBadges  Json? // Array of { type: 'soc2' | 'iso27001' | etc, verified: boolean }
 
+  // This organization's own research result. Kept per vendor so research one
+  // organization runs never changes the shared GlobalVendors assessment.
+  riskAssessmentData      Json?
+  riskAssessmentVersion   String?
+  riskAssessmentUpdatedAt DateTime?
+
   // Active auto-link suggestion run (trigger.dev). Same semantics as
   // Risk.autoLinkRunId — lets the UI resume an in-flight scan on reload.
   autoLinkRunId        String?

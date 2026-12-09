@@ -153,3 +153,80 @@ describe('AutomationsController — enabling an automation', () => {
     expect(automations.update).toHaveBeenCalled();
   });
 });
+
+describe('AutomationsController — run evidence', () => {
+  const run = {
+    id: 'ear_1',
+    status: 'completed',
+    startedAt: new Date('2026-01-01'),
+    completedAt: new Date('2026-01-01'),
+    success: false,
+    error: 'Script failed',
+    logs: [{ line: 'secret roster' }],
+    output: { users: ['a@example.com'] },
+    evaluationStatus: 'pass',
+    evaluationReason: 'All users have MFA',
+    evidenceAutomation: { name: 'Roster' },
+  };
+  const hidden = {
+    logs: null,
+    output: null,
+    evaluationStatus: null,
+    evaluationReason: null,
+  };
+  const metadata = {
+    id: 'ear_1',
+    status: 'completed',
+    error: 'Script failed',
+    evidenceAutomation: { name: 'Roster' },
+  };
+  const apiKeyCaller = (scopes: string[]): AuthContext => ({
+    organizationId: 'org_1',
+    authType: 'api-key',
+    isApiKey: true,
+    isPlatformAdmin: false,
+    apiKeyScopes: scopes,
+    userRoles: null,
+  });
+  const tasks = {
+    verifyTaskAccess: jest.fn().mockResolvedValue(undefined),
+    getTaskAutomationRuns: jest.fn().mockResolvedValue([run]),
+  };
+  const automations = {
+    findRunsByAutomationId: jest.fn().mockResolvedValue([run]),
+  };
+  const controller = new AutomationsController(
+    automations as unknown as AutomationsService,
+    tasks as unknown as TasksService,
+  );
+
+  it('gives task:read-only callers run metadata without logs, output or evaluation', async () => {
+    const caller = apiKeyCaller(['task:read']);
+
+    const byAutomation = await controller.getAutomationRuns(
+      'org_1',
+      'tsk_1',
+      'ea_1',
+      caller,
+    );
+    const byTask = await controller.getTaskAutomationRuns(
+      'org_1',
+      'tsk_1',
+      caller,
+    );
+
+    expect(byAutomation[0]).toMatchObject({ ...metadata, ...hidden });
+    expect(byTask[0]).toMatchObject({ ...metadata, ...hidden });
+  });
+
+  it('gives evidence:read callers the full runs', async () => {
+    const caller = apiKeyCaller(['task:read', 'evidence:read']);
+
+    expect(
+      await controller.getAutomationRuns('org_1', 'tsk_1', 'ea_1', caller),
+    ).toEqual([run]);
+    expect(
+      await controller.getTaskAutomationRuns('org_1', 'tsk_1', caller),
+    ).toEqual([run]);
+  });
+});

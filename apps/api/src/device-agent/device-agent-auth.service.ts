@@ -10,6 +10,7 @@ import { db, Prisma } from '@db';
 import { auth } from '../auth/auth.server';
 import { deviceAgentRedisClient } from './device-agent-kv';
 import { createDeviceAgentSession } from './device-agent-session.helper';
+import { verifierMatchesChallenge } from './device-auth-pkce';
 import {
   registerWithSerial,
   registerWithoutSerial,
@@ -21,6 +22,7 @@ import { CheckInDto } from './dto/check-in.dto';
 interface StoredAuthCode {
   userId: string;
   state: string;
+  codeChallenge?: string;
   createdAt: number;
 }
 
@@ -28,6 +30,7 @@ interface StoredAuthConsent {
   userId: string;
   state: string;
   callbackPort: number;
+  codeChallenge: string;
   createdAt: number;
 }
 
@@ -54,17 +57,19 @@ export class DeviceAgentAuthService {
     headers,
     state,
     callbackPort,
+    codeChallenge,
   }: {
     headers: Headers;
     state: string;
     callbackPort: number;
+    codeChallenge: string;
   }) {
     const userId = await this.requireSessionUserId(headers);
     const consentToken = randomBytes(32).toString('hex');
 
     await deviceAgentRedisClient.set(
       `device-auth-consent:${consentToken}`,
-      { userId, state, callbackPort, createdAt: Date.now() },
+      { userId, state, callbackPort, codeChallenge, createdAt: Date.now() },
       { ex: 60 },
     );
 
@@ -93,7 +98,12 @@ export class DeviceAgentAuthService {
 
     await deviceAgentRedisClient.set(
       `device-auth:${code}`,
-      { userId, state: consent.state, createdAt: Date.now() },
+      {
+        userId,
+        state: consent.state,
+        codeChallenge: consent.codeChallenge,
+        createdAt: Date.now(),
+      },
       { ex: 120 },
     );
 
@@ -116,12 +126,27 @@ export class DeviceAgentAuthService {
     return session.user.id;
   }
 
-  async exchangeCode({ code }: { code: string }) {
+  async exchangeCode({
+    code,
+    codeVerifier,
+  }: {
+    code: string;
+    codeVerifier: string;
+  }) {
     const stored = await deviceAgentRedisClient.getdel<StoredAuthCode>(
       `device-auth:${code}`,
     );
 
-    if (!stored) {
+    // The code alone is not enough: only the agent that started the sign-in
+    // holds the verifier. A code without a challenge came from an agent
+    // released before this check and is refused.
+    if (
+      !stored ||
+      !verifierMatchesChallenge({
+        verifier: codeVerifier,
+        challenge: stored.codeChallenge,
+      })
+    ) {
       throw new UnauthorizedException('Invalid or expired authorization code');
     }
 

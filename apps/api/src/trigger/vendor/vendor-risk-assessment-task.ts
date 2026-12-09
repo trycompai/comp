@@ -13,12 +13,19 @@ import { z } from 'zod';
 import { resolveTaskCreatorAndAssignee } from './vendor-risk-assessment/assignee';
 import { extractInherentRisk } from './vendor-risk-assessment/assessment-output';
 import { VENDOR_RISK_ASSESSMENT_TASK_ID } from './vendor-risk-assessment/constants';
-import {
-  buildRiskAssessmentDescription,
-  mergeNewsIntoRiskAssessment,
-} from './vendor-risk-assessment/description';
+import { buildRiskAssessmentDescription } from './vendor-risk-assessment/description';
 import { firecrawlResearchCore } from './vendor-risk-assessment/firecrawl-agent-core';
 import { firecrawlResearchNews } from './vendor-risk-assessment/firecrawl-agent-news';
+import {
+  mergeNewsIntoOrgVendorAssessment,
+  persistOrgVendorAssessment,
+} from './vendor-risk-assessment/org-assessment-persistence';
+import { canonicalResearchOrigin } from './vendor-risk-assessment/research-input';
+import {
+  pickApprovedAssessmentRow,
+  pickSharedAssessmentRow,
+  TRUSTED_SHARED_VENDOR_WHERE,
+} from '../../vendors/vendor-assessment-source';
 import type { ResearchMessage } from './vendor-risk-assessment/metadata-types';
 import {
   buildFrameworkChecklist,
@@ -42,67 +49,6 @@ type VendorRiskAssessmentResult = {
 type VendorRiskAssessmentTaskInput = z.input<
   typeof vendorRiskAssessmentPayloadSchema
 >;
-
-function parseVersionNumber(version: string | null | undefined): number {
-  if (!version || !version.startsWith('v')) return 0;
-  const n = Number.parseInt(version.slice(1), 10);
-  return Number.isFinite(n) ? n : 0;
-}
-
-function maxVersion(
-  vendors: Array<{ riskAssessmentVersion: string | null | undefined }>,
-): string | null {
-  let best: string | null = null;
-  let bestN = 0;
-  for (const v of vendors) {
-    const n = parseVersionNumber(v.riskAssessmentVersion);
-    if (n > bestN) {
-      bestN = n;
-      best = v.riskAssessmentVersion ?? null;
-    }
-  }
-  return best;
-}
-
-async function withAdvisoryLock<T>({
-  lockKey,
-  run,
-}: {
-  lockKey: string;
-  run: () => Promise<T>;
-}): Promise<T> {
-  // We use a Postgres advisory lock keyed by website/domain to serialize
-  // the final "version increment + write" step (short critical section).
-  // If the DB isn't Postgres or the lock fails, we fall back to running without a lock.
-  try {
-    await db.$executeRaw`SELECT pg_advisory_lock(hashtext(${lockKey}))`;
-    try {
-      return await run();
-    } finally {
-      await db.$executeRaw`SELECT pg_advisory_unlock(hashtext(${lockKey}))`;
-    }
-  } catch (error) {
-    logger.warn('Advisory lock unavailable; proceeding without lock', {
-      lockKey,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return await run();
-  }
-}
-
-/**
- * Increments version number (v1 -> v2 -> v3, etc.)
- */
-function incrementVersion(currentVersion: string | null | undefined): string {
-  if (!currentVersion || !currentVersion.startsWith('v')) {
-    return 'v1';
-  }
-  const versionNumber = parseInt(currentVersion.slice(1), 10);
-  if (isNaN(versionNumber)) {
-    return 'v1';
-  }
-  return `v${versionNumber + 1}`;
-}
 
 /**
  * Determines if research is needed.
@@ -371,6 +317,8 @@ export const vendorRiskAssessmentTask: Task<
         website: true,
         status: true,
         logoUrl: true,
+        riskAssessmentData: true,
+        riskAssessmentVersion: true,
       },
     });
 
@@ -428,8 +376,8 @@ export const vendorRiskAssessmentTask: Task<
       };
     }
 
-    // Check GlobalVendors for existing risk assessment using domain-based lookup
-    // Find ALL duplicates to update them all (not just the most recent)
+    // The org's own research first, else a trusted shared row: a catalogue
+    // row or a reviewed one, never another tenant's unapproved submission.
     const domain = extractDomain(vendor.website);
     const globalVendors = domain
       ? await db.globalVendors.findMany({
@@ -437,9 +385,12 @@ export const vendorRiskAssessmentTask: Task<
             website: {
               contains: domain,
             },
+            ...TRUSTED_SHARED_VENDOR_WHERE,
           },
           select: {
             website: true,
+            approved: true,
+            tenantSubmitted: true,
             riskAssessmentVersion: true,
             riskAssessmentUpdatedAt: true,
             riskAssessmentData: true,
@@ -448,8 +399,11 @@ export const vendorRiskAssessmentTask: Task<
         })
       : [];
 
-    // Use the most recent one for reading/checking, but we'll update all duplicates
-    const globalVendor = globalVendors[0] ?? null;
+    const globalVendor =
+      vendor.riskAssessmentData !== null
+        ? vendor
+        : pickSharedAssessmentRow(globalVendors);
+    const researchWebsite = canonicalResearchOrigin(normalizedWebsite);
 
     // Determine if research is needed
     // If withResearch is true, task was triggered because research is needed (we filter before triggering)
@@ -557,9 +511,15 @@ export const vendorRiskAssessmentTask: Task<
       }
 
       // Extract compliance badges and logo from cached GlobalVendors data
-      const cachedBadges = globalVendor?.riskAssessmentData
+      // Badges are shown on the public trust portal, so they come only from
+      // the org's own research or a reviewed row.
+      const badgeSource =
+        vendor.riskAssessmentData !== null
+          ? vendor
+          : pickApprovedAssessmentRow(globalVendors);
+      const cachedBadges = badgeSource?.riskAssessmentData
         ? extractComplianceBadges(
-            globalVendor.riskAssessmentData as Prisma.InputJsonValue,
+            badgeSource.riskAssessmentData as Prisma.InputJsonValue,
           )
         : null;
       const cachedLogoUrl = generateLogoUrl(vendor.website);
@@ -720,7 +680,7 @@ export const vendorRiskAssessmentTask: Task<
           });
           const result = await firecrawlResearchCore({
             vendorName: payload.vendorName,
-            vendorWebsite: payload.vendorWebsite!,
+            vendorWebsite: researchWebsite ?? normalizedWebsite,
           });
           const durationMs = Date.now() - coreStartedAt;
           if (result) {
@@ -790,7 +750,7 @@ export const vendorRiskAssessmentTask: Task<
           });
           const result = await firecrawlResearchNews({
             vendorName: payload.vendorName,
-            vendorWebsite: payload.vendorWebsite!,
+            vendorWebsite: researchWebsite ?? normalizedWebsite,
           });
           const durationMs = Date.now() - newsStartedAt;
           if (result?.length) {
@@ -836,7 +796,7 @@ export const vendorRiskAssessmentTask: Task<
 
       if (coreData) {
         pushMessage('Writing core research to database...', 'analyzing');
-        logger.info('💾 Writing core data to GlobalVendors', {
+        logger.info('💾 Writing core data to the vendor', {
           vendor: payload.vendorName,
           domain,
           normalizedWebsite,
@@ -844,85 +804,22 @@ export const vendorRiskAssessmentTask: Task<
 
         const description = buildRiskAssessmentDescription({
           vendorName: payload.vendorName,
-          vendorWebsite: payload.vendorWebsite ?? null,
+          vendorWebsite: researchWebsite,
           research: { ...coreData, news: null },
           frameworkChecklist,
           organizationFrameworks,
         });
         const data = parseRiskAssessmentJson(description);
 
-        // Upsert GlobalVendors (same advisory lock pattern as before)
-        const lockKey = domain ?? normalizedWebsite;
-        const { nextVersion, updatedWebsites } = await withAdvisoryLock({
-          lockKey,
-          run: async () => {
-            const latestGlobalVendors = domain
-              ? await db.globalVendors.findMany({
-                  where: { website: { contains: domain } },
-                  select: {
-                    website: true,
-                    riskAssessmentVersion: true,
-                    riskAssessmentUpdatedAt: true,
-                  },
-                  orderBy: [
-                    { riskAssessmentUpdatedAt: 'desc' },
-                    { createdAt: 'desc' },
-                  ],
-                })
-              : [];
-
-            const currentMax = maxVersion(latestGlobalVendors);
-            const computedNext = incrementVersion(currentMax);
-            const now = new Date();
-
-            if (latestGlobalVendors.length > 0) {
-              for (const gv of latestGlobalVendors) {
-                await db.globalVendors.update({
-                  where: { website: gv.website },
-                  data: {
-                    // No company_name: the tenant's vendor name must never
-                    // rename a shared catalogue row.
-                    riskAssessmentData: data,
-                    riskAssessmentVersion: computedNext,
-                    riskAssessmentUpdatedAt: now,
-                  },
-                });
-              }
-              return {
-                nextVersion: computedNext,
-                updatedWebsites: latestGlobalVendors.map((gv) => gv.website),
-              };
-            }
-
-            await db.globalVendors.upsert({
-              where: { website: normalizedWebsite },
-              create: {
-                website: normalizedWebsite,
-                company_name: payload.vendorName,
-                // The name and website come from a tenant's vendor.
-                tenantSubmitted: true,
-                riskAssessmentData: data,
-                riskAssessmentVersion: computedNext,
-                riskAssessmentUpdatedAt: now,
-              },
-              update: {
-                riskAssessmentData: data,
-                riskAssessmentVersion: computedNext,
-                riskAssessmentUpdatedAt: now,
-              },
-            });
-
-            return {
-              nextVersion: computedNext,
-              updatedWebsites: [normalizedWebsite],
-            };
-          },
+        const nextVersion = await persistOrgVendorAssessment({
+          vendorId: vendor.id,
+          organizationId: payload.organizationId,
+          data,
         });
 
-        logger.info('💾 GlobalVendors upsert complete', {
+        logger.info('💾 Vendor assessment stored', {
           vendor: payload.vendorName,
           version: nextVersion,
-          updatedWebsites,
         });
 
         // Extract risk level and badges
@@ -1003,55 +900,18 @@ export const vendorRiskAssessmentTask: Task<
         if (newsData && newsData.length > 0) {
           pushMessage('Adding news to research data...', 'analyzing');
 
-          await withAdvisoryLock({
-            lockKey,
-            run: async () => {
-              // Read current data, merge news, write back
-              const websites =
-                updatedWebsites.length > 0
-                  ? updatedWebsites
-                  : [normalizedWebsite];
-              for (const website of websites) {
-                const gv = await db.globalVendors.findUnique({
-                  where: { website },
-                  select: { riskAssessmentData: true },
-                });
-                if (!gv?.riskAssessmentData) continue;
-
-                const existingParsed = gv.riskAssessmentData as Record<
-                  string,
-                  unknown
-                >;
-                const existingTyped =
-                  existingParsed as unknown as import('./vendor-risk-assessment/agent-types').VendorRiskAssessmentDataV1;
-                const merged = mergeNewsIntoRiskAssessment(
-                  existingTyped,
-                  newsData,
-                );
-
-                await db.globalVendors.update({
-                  where: { website },
-                  data: {
-                    riskAssessmentData: JSON.parse(JSON.stringify(merged)),
-                  },
-                });
-              }
-            },
+          await mergeNewsIntoOrgVendorAssessment({
+            vendorId: vendor.id,
+            organizationId: payload.organizationId,
+            news: newsData,
           });
 
           metadata.set('newsReady', true);
-          logger.info(
-            '📰 News merged into GlobalVendors — metadata.newsReady=true',
-            {
-              vendor: payload.vendorName,
-              vendorId: vendor.id,
-              newsCount: newsData.length,
-              websites:
-                updatedWebsites.length > 0
-                  ? updatedWebsites
-                  : [normalizedWebsite],
-            },
-          );
+          logger.info('📰 News merged into vendor assessment', {
+            vendor: payload.vendorName,
+            vendorId: vendor.id,
+            newsCount: newsData.length,
+          });
         } else if (newsResult.status === 'rejected') {
           pushMessage('News research could not be completed', 'error');
           logger.warn('News research failed, continuing with core data only', {

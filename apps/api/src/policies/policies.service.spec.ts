@@ -252,6 +252,29 @@ describe('PoliciesService', () => {
       expect(updateArg.data.signedBy).toBeUndefined();
     });
 
+    it('never persists a caller-supplied signedBy on update', async () => {
+      const orgId = 'org_abc';
+      const existing = { id: 'pol_1', organizationId: orgId, status: 'published', signedBy: ['mem_a'] };
+
+      db.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+        const tx = { policy: { findFirst: db.policy.findFirst, update: db.policy.update } };
+        return callback(tx);
+      });
+      db.policy.findFirst.mockResolvedValueOnce(existing);
+      db.policy.update.mockResolvedValueOnce(existing);
+
+      await service.updateById('pol_1', orgId, {
+        description: 'new desc',
+        signedBy: ['mem_forged'],
+        currentVersionId: 'ver_x',
+      } as never);
+
+      const updateArg = db.policy.update.mock.calls[0][0];
+      expect(updateArg.data.signedBy).toBeUndefined();
+      expect(updateArg.data.currentVersionId).toBeUndefined();
+      expect(updateArg.data.description).toBe('new desc');
+    });
+
     // CS-587: the policy-schedule cron flips a published policy to
     // needs_review (with no pending version) once its periodic review is due.
     // Re-publishing that policy must NOT force the whole org to re-acknowledge

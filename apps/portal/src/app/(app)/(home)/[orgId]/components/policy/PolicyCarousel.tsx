@@ -1,7 +1,6 @@
 'use client';
 
-import type { PortalPolicy } from '@/lib/portal-policy-types';
-import type { Member } from '@db';
+import type { PortalMember, PortalPolicy } from '@/lib/portal-policy-types';
 import { Button, Text } from '@trycompai/design-system';
 import { ChevronLeft, ChevronRight } from '@trycompai/design-system/icons';
 import { useEffect, useRef, useState } from 'react';
@@ -10,7 +9,7 @@ import { PolicyCard } from './PolicyCard';
 
 interface PolicyCarouselProps {
   policies: PortalPolicy[];
-  member: Member;
+  member: PortalMember;
   initialIndex?: number;
   onIndexChange?: (index: number) => void;
 }

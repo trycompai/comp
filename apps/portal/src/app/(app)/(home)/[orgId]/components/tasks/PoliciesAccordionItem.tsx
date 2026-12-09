@@ -1,7 +1,6 @@
 'use client';
 
-import type { PortalPolicy } from '@/lib/portal-policy-types';
-import type { Member } from '@db';
+import type { PortalMember, PortalPolicy } from '@/lib/portal-policy-types';
 import {
   AccordionContent,
   AccordionItem,
@@ -17,13 +16,13 @@ import { toast } from 'sonner';
 
 interface PoliciesAccordionItemProps {
   policies: PortalPolicy[];
-  member: Member;
+  member: PortalMember;
 }
 
 export function PoliciesAccordionItem({ policies, member }: PoliciesAccordionItemProps) {
   const router = useRouter();
   const [acceptedPolicies, setAcceptedPolicies] = useState<string[]>(
-    policies.filter((p) => p.signedBy.includes(member.id)).map((p) => p.id),
+    policies.filter((p) => p.isAccepted).map((p) => p.id),
   );
   const [isAcceptingAll, setIsAcceptingAll] = useState(false);
 

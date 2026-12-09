@@ -5,6 +5,7 @@ import { ControlsService } from './controls.service';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
 import { CreateControlDto } from './dto/create-control.dto';
+import type { AuthContext as AuthContextType } from '../auth/types';
 
 // Mock auth.server to avoid importing better-auth ESM in Jest
 jest.mock('../auth/auth.server', () => ({
@@ -131,14 +132,34 @@ describe('ControlsController', () => {
   });
 
   describe('findOne', () => {
-    it('should call service.findOne with id and organizationId', async () => {
+    const key = (...scopes: string[]) =>
+      ({
+        organizationId: 'org_1',
+        isApiKey: true,
+        apiKeyScopes: scopes,
+      }) as unknown as AuthContextType;
+
+    it('passes canReadTasks=false to control:read-only callers', async () => {
       const mockControl = { id: 'ctrl_1', name: 'Test Control' };
       mockService.findOne.mockResolvedValue(mockControl);
 
-      const result = await controller.findOne('org_1', 'ctrl_1');
+      const result = await controller.findOne(key('control:read'), 'ctrl_1');
 
       expect(result).toEqual(mockControl);
-      expect(service.findOne).toHaveBeenCalledWith('ctrl_1', 'org_1');
+      expect(service.findOne).toHaveBeenCalledWith(
+        'ctrl_1',
+        'org_1',
+        undefined,
+        { canReadTasks: false },
+      );
+    });
+
+    it('passes canReadTasks=true with task:read', async () => {
+      mockService.findOne.mockResolvedValue({});
+      await controller.findOne(key('control:read', 'task:read'), 'ctrl_1', 'fi_1');
+      expect(service.findOne).toHaveBeenCalledWith('ctrl_1', 'org_1', 'fi_1', {
+        canReadTasks: true,
+      });
     });
 
     it('should propagate NotFoundException from service', async () => {
@@ -146,9 +167,9 @@ describe('ControlsController', () => {
         new NotFoundException('Control not found'),
       );
 
-      await expect(controller.findOne('org_1', 'missing')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        controller.findOne(key('control:read'), 'missing'),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 

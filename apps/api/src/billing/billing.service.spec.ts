@@ -596,6 +596,7 @@ describe('BillingService', () => {
           skuKey: 'pentest_monthly_3',
           source: 'comp-billing-subscription',
         },
+        proration_behavior: 'none',
       },
       expect.anything(),
     );

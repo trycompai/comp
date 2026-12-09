@@ -1,17 +1,16 @@
 'use client';
 
-import type { PortalPolicy } from '@/lib/portal-policy-types';
-import type { Member } from '@db';
+import type { PortalMember, PortalPolicy } from '@/lib/portal-policy-types';
 import { Card, CardContent, CardHeader, CardTitle, Text } from '@trycompai/design-system';
 
 interface PolicyGridProps {
   policies: PortalPolicy[];
   onPolicyClick: (index: number) => void;
-  member: Member;
+  member: PortalMember;
 }
 
 export function PolicyGrid({ policies, onPolicyClick, member }: PolicyGridProps) {
-  const allPoliciesCompleted = policies.every((policy) => policy.signedBy.includes(member.id));
+  const allPoliciesCompleted = policies.every((policy) => policy.isAccepted);
 
   const noPoliciesFound = policies.length === 0;
 
@@ -31,7 +30,7 @@ export function PolicyGrid({ policies, onPolicyClick, member }: PolicyGridProps)
       {!noPoliciesFound && (
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
           {policies.map((policy, index) => {
-            const isCompleted = policy.signedBy.includes(member.id);
+            const isCompleted = policy.isAccepted;
             return (
               <div
                 key={policy.id}

@@ -176,3 +176,35 @@ describe.each(routes)('Portal $name active membership', ({ execute, mutation }) 
     expect(mocks.getSignedUrl).not.toHaveBeenCalled();
   });
 });
+
+describe('Portal policy-pdf-url published PDF', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getSession.mockResolvedValue({ user: { id: 'usr_employee' } });
+    mocks.memberFindFirst.mockResolvedValue({
+      id: 'mem_employee',
+      userId: 'usr_employee',
+      organizationId: 'org_employer',
+      isActive: true,
+      department: 'engineering',
+      deactivated: false,
+    });
+    mocks.getSignedUrl.mockResolvedValue('https://files.test/x.pdf');
+  });
+
+  it('does not fall back to the policy PDF when the published version has none', async () => {
+    mocks.policyFindFirst.mockResolvedValue({
+      ...policy,
+      currentVersion: { id: 'pv_1', policyId: policy.id, pdfUrl: null },
+    });
+
+    const response = await getPolicyPdfUrl(
+      new NextRequest(
+        `http://localhost/api/portal/policy-pdf-url?policyId=${policy.id}&organizationId=${policy.organizationId}`,
+      ),
+    );
+
+    expect(response.status).toBe(404);
+    expect(mocks.getSignedUrl).not.toHaveBeenCalled();
+  });
+});

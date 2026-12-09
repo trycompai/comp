@@ -167,16 +167,4 @@ export class CreatePolicyDto {
   @IsOptional()
   @IsString()
   policyTemplateId?: string;
-
-  @ApiProperty({
-    description: 'List of user IDs who have signed this policy',
-    example: ['usr_123', 'usr_456'],
-    type: 'array',
-    items: { type: 'string' },
-    required: false,
-  })
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  signedBy?: string[];
 }
