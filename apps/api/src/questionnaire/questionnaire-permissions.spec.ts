@@ -28,6 +28,10 @@ jest.mock('../email/resend', () => ({
 
 jest.mock('@db', () => ({ db: {} }));
 
+jest.mock('../trust-portal/trust-framework-visibility', () => ({
+  isNativeFrameworkShown: jest.fn(),
+}));
+
 import { PERMISSIONS_KEY } from '../auth/permission.guard';
 import { AUDIT_READ_KEY } from '../audit/skip-audit-log.decorator';
 import { QuestionnaireController } from './questionnaire.controller';
