@@ -25,7 +25,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { AuthContext, OrganizationId } from '../auth/auth-context.decorator';
-import { AuditRead } from '../audit/skip-audit-log.decorator';
+import { AuditRead, SkipAuditLog } from '../audit/skip-audit-log.decorator';
 import { HybridAuthGuard } from '../auth/hybrid-auth.guard';
 import { PermissionGuard } from '../auth/permission.guard';
 import { RequirePermission } from '../auth/require-permission.decorator';
@@ -731,6 +731,7 @@ export class PeopleController {
   }
 
   @Put('me/email-preferences')
+  @SkipAuditLog()
   @ApiOperation({
     summary: 'Update current user email notification preferences',
   })

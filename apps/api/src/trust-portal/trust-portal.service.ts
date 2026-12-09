@@ -1905,7 +1905,7 @@ export class TrustPortalService {
       overviewContent: trust.overviewContent ?? defaultOverviewContent,
       showOverview: trust.showOverview ?? false,
       // Security questionnaire visibility on the public portal
-      securityQuestionnaireEnabled: trust.securityQuestionnaireEnabled ?? true,
+      securityQuestionnaireEnabled: trust.securityQuestionnaireEnabled ?? false,
       // Favicon
       faviconUrl,
       // Organization data

@@ -7,7 +7,7 @@ import type {
   AuthContext as AuthContextType,
   AuthenticatedRequest,
 } from '@/auth/types';
-import { AuditRead } from '@/audit/skip-audit-log.decorator';
+import { AuditBodyKeys, AuditRead } from '@/audit/skip-audit-log.decorator';
 import {
   BadRequestException,
   Body,
@@ -199,6 +199,8 @@ export class EvidenceFormsController {
 
   @Post(':formType/submissions')
   @RequirePermission('portal', 'update')
+  // Submissions (e.g. whistleblower reports) stay out of the audit trail.
+  @AuditBodyKeys()
   @ApiOperation({
     summary: 'Submit evidence form entry',
     description:

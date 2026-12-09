@@ -16,6 +16,7 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
+import { SkipAuditLog } from '../audit/skip-audit-log.decorator';
 import { db } from '@db';
 import { OrganizationId, UserId } from './auth-context.decorator';
 import { PermissionGuard } from './permission.guard';
@@ -162,6 +163,7 @@ export class AuthController {
   }
 
   @Post('invitations/:id/decline')
+  @SkipAuditLog()
   @SkipOrgCheck()
   @UseGuards(SessionOnlyGuard)
   @ApiOperation({

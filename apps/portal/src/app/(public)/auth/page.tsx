@@ -13,6 +13,7 @@ import { Icons } from '@trycompai/ui/icons';
 import { ArrowRight } from '@trycompai/design-system/icons';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { buildDeviceAuthRedirect } from './device-auth-redirect';
 
 export const metadata: Metadata = {
   title: 'Login | Comp AI',
@@ -24,14 +25,7 @@ export default async function Page({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const isDeviceAuth = params.device_auth === 'true';
-  const callbackPort = typeof params.callback_port === 'string' ? params.callback_port : undefined;
-  const state = typeof params.state === 'string' ? params.state : undefined;
-
-  const deviceAuthRedirect =
-    isDeviceAuth && callbackPort && state
-      ? `/auth/device-callback?callback_port=${encodeURIComponent(callbackPort)}&state=${encodeURIComponent(state)}`
-      : undefined;
+  const deviceAuthRedirect = buildDeviceAuthRedirect(params);
 
   const defaultSignInOptions = (
     <div className="flex flex-col space-y-2">

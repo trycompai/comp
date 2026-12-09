@@ -66,9 +66,10 @@ export function PolicyControlMappings({
   const { orgId, policyId } = useParams<{ orgId: string; policyId: string }>();
   const { hasPermission } = usePermissions();
   const canMutate = hasPermission('policy', 'update') && !isPendingApproval;
+  const canReadControls = hasPermission('control', 'read');
 
   const { data: controlsData, mutate: mutateControls } = useSWR(
-    [`/v1/policies/${policyId}/controls`, orgId],
+    canReadControls ? [`/v1/policies/${policyId}/controls`, orgId] : null,
     async () => {
       const res = await apiClient.get<ControlsResponse>(
         `/v1/policies/${policyId}/controls`,
@@ -135,6 +136,16 @@ export function PolicyControlMappings({
       setToRemove(null);
     }
   };
+
+  if (!canReadControls) {
+    return (
+      <Section title="Controls" description="Controls relevant to this policy.">
+        <Text size="sm" variant="muted">
+          You need permission to view controls to see the controls mapped to this policy.
+        </Text>
+      </Section>
+    );
+  }
 
   return (
     <Section

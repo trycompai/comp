@@ -21,6 +21,9 @@ import {
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
+import { codeChallengeFor } from '../src/device-agent/device-auth-pkce';
+
+const CODE_VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
 
 // ---------------------------------------------------------------------------
 // Module-level mock handles — must be declared before jest.mock calls
@@ -251,6 +254,7 @@ describe('DeviceAgent (e2e)', () => {
       mockRedis.getdel.mockResolvedValueOnce({
         userId: USER_ID,
         state: 'some-state',
+        codeChallenge: codeChallengeFor(CODE_VERIFIER),
         createdAt: Date.now(),
       });
 
@@ -263,7 +267,7 @@ describe('DeviceAgent (e2e)', () => {
 
       const res = await request(app.getHttpServer())
         .post('/v1/device-agent/exchange-code')
-        .send({ code: CODE })
+        .send({ code: CODE, code_verifier: CODE_VERIFIER })
         .expect(201);
 
       expect(res.body).toMatchObject({
@@ -285,7 +289,7 @@ describe('DeviceAgent (e2e)', () => {
 
       await request(app.getHttpServer())
         .post('/v1/device-agent/exchange-code')
-        .send({ code: 'stale' })
+        .send({ code: 'stale', code_verifier: CODE_VERIFIER })
         .expect(401);
     });
   });

@@ -1,6 +1,7 @@
 import { getAcceptedBodyKeys } from './audit-log.body-keys';
 import { PoliciesController } from '../policies/policies.controller';
 import { TasksController } from '../tasks/tasks.controller';
+import { EvidenceFormsController } from '../evidence-forms/evidence-forms.controller';
 
 jest.mock('@db', () => ({ ...jest.requireActual('@prisma/client'), db: {} }));
 jest.mock('../auth/auth.server', () => ({ auth: { api: {} } }));
@@ -46,5 +47,15 @@ describe('audit body keys of inline-typed routes', () => {
         getAcceptedBodyKeys({ controllerClass: PoliciesController, handlerName }),
       ).toEqual(new Set(['approverId', 'comment']));
     }
+  });
+
+  // Form submissions include whistleblower reports; none of their content is logged.
+  it('records no body keys of evidence form submissions', () => {
+    expect(
+      getAcceptedBodyKeys({
+        controllerClass: EvidenceFormsController,
+        handlerName: 'submitForm',
+      }),
+    ).toEqual(new Set());
   });
 });

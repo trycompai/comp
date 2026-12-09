@@ -22,6 +22,7 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
+import { SkipAuditLog } from '../audit/skip-audit-log.decorator';
 import {
   AuthContext,
   OrganizationId,
@@ -136,6 +137,7 @@ export class DeviceAgentController {
   // --- Session-only endpoints (no org check) ---
 
   @Post('auth-consent')
+  @SkipAuditLog()
   @UseGuards(HybridAuthGuard)
   @SkipOrgCheck()
   @ApiOperation({
@@ -157,6 +159,7 @@ export class DeviceAgentController {
   }
 
   @Post('auth-code')
+  @SkipAuditLog()
   @UseGuards(HybridAuthGuard)
   @SkipOrgCheck()
   @ApiOperation({
@@ -181,6 +184,7 @@ export class DeviceAgentController {
   }
 
   @Post('register')
+  @SkipAuditLog()
   @UseGuards(HybridAuthGuard)
   @SkipOrgCheck()
   @ApiOperation({ summary: 'Register a device agent' })
@@ -197,6 +201,7 @@ export class DeviceAgentController {
   }
 
   @Post('check-in')
+  @SkipAuditLog()
   @UseGuards(HybridAuthGuard)
   @SkipOrgCheck()
   @ApiOperation({ summary: 'Submit a device check-in' })

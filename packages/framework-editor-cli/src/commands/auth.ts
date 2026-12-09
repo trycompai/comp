@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { createServer, type Server } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import open from 'open';
 import {
   getApiUrl,
@@ -66,6 +66,8 @@ async function loginAction(apiUrlOverride: string | undefined, json: boolean): P
   const apiUrl = getApiUrl(apiUrlOverride);
   const portalUrl = getPortalUrl(apiUrl);
   const state = randomBytes(16).toString('hex');
+  const codeVerifier = randomBytes(32).toString('base64url');
+  const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url');
 
   let server: Server | null = null;
 
@@ -73,7 +75,7 @@ async function loginAction(apiUrlOverride: string | undefined, json: boolean): P
     const { port, codePromise, serverInstance } = await startCallbackServer(state);
     server = serverInstance;
 
-    const authUrl = `${portalUrl}/auth?device_auth=true&callback_port=${port}&state=${state}`;
+    const authUrl = `${portalUrl}/auth?device_auth=true&callback_port=${port}&state=${state}&code_challenge=${codeChallenge}`;
 
     if (!json) {
       console.log('Opening browser for login...');
@@ -91,7 +93,7 @@ async function loginAction(apiUrlOverride: string | undefined, json: boolean): P
     const response = await fetch(exchangeUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, code_verifier: codeVerifier }),
     });
 
     if (!response.ok) {
