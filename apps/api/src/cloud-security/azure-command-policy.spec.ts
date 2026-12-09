@@ -193,6 +193,19 @@ describe('checkAzureStepPolicy', () => {
     ).toMatch(/not a read-only request/);
   });
 
+  it('refuses an explicit port or user info on the ARM host', () => {
+    for (const host of [
+      'management.azure.com:8443',
+      'user:pass@management.azure.com',
+      'user@management.azure.com',
+    ]) {
+      const url = STORAGE.replace('management.azure.com', host);
+      expect(check(step('GET', url), 'read')).toMatch(
+        /only https:\/\/management\.azure\.com/,
+      );
+    }
+  });
+
   it('refuses role assignments in fix and rollback', () => {
     const grant = step(
       'PUT',

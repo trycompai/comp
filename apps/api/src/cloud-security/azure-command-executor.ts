@@ -6,6 +6,7 @@ import {
   checkAzureStepPolicy,
 } from './azure-command-policy';
 import { ARM_HOST } from './azure-command-allowlist';
+import { ARM_ORIGIN } from './providers/azure/azure-arm-url';
 import type { StepPhase } from './cloud-remediation-plan';
 import { type ObservedState, rollbackTargetsFix } from './cloud-request-body';
 import {
@@ -330,6 +331,13 @@ async function executeOnce(
   accessToken: string,
 ): Promise<AzureStepResult> {
   const url = new URL(step.url);
+  if (url.origin !== ARM_ORIGIN) {
+    return {
+      step,
+      success: false,
+      error: `Only ${ARM_ORIGIN} requests are allowed`,
+    };
+  }
   if (step.queryParams) {
     for (const [key, value] of Object.entries(step.queryParams)) {
       url.searchParams.set(key, value);
@@ -338,9 +346,12 @@ async function executeOnce(
 
   logger.log(`${step.method} ${url.pathname} — ${step.purpose}`);
 
+  // The host is a literal so the token can only go to ARM, whatever the step URL holds.
+  const requestUrl = `https://management.azure.com/${url.pathname.slice(1)}${url.search}`;
+
   let response: Response;
   try {
-    response = await fetch(url.toString(), {
+    response = await fetch(requestUrl, {
       method: step.method,
       headers: {
         Authorization: `Bearer ${accessToken}`,

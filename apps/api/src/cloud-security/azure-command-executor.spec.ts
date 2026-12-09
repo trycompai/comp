@@ -116,6 +116,43 @@ describe('executeAzurePlanSteps', () => {
     const poll = fetchMock.mock.calls.find(([url]) => url === POLL);
     expect(poll?.[1]).toMatchObject({ method: 'GET' });
   });
+
+  it.each([
+    RG_URL.replace('management.azure.com', 'management.azure.com:8443'),
+    RG_URL.replace('management.azure.com', 'user:pass@management.azure.com'),
+  ])('sends no request for %s', async (url) => {
+    const result = await executeAzurePlanSteps({
+      steps: [{ method: 'GET', url, purpose: 'Read the resource group' }],
+      accessToken: 'token',
+      phase: 'read',
+      scope,
+    });
+
+    expect(result.results[0].success).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends the step path and query to the ARM origin', async () => {
+    fetchMock.mockResolvedValue(json(200, { name: 'compai-security' }));
+
+    await executeAzurePlanSteps({
+      steps: [
+        {
+          method: 'GET',
+          url: RG_URL,
+          queryParams: { $expand: 'tags' },
+          purpose: 'Read the resource group',
+        },
+      ],
+      accessToken: 'token',
+      phase: 'read',
+      scope,
+    });
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      `${RG_URL}&%24expand=tags`,
+    ]);
+  });
 });
 
 describe('asyncPollUrlProblem', () => {
