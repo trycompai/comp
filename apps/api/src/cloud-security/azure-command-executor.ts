@@ -6,6 +6,7 @@ import {
   checkAzureStepPolicy,
 } from './azure-command-policy';
 import { ARM_HOST } from './azure-command-allowlist';
+import { ARM_ORIGIN } from './providers/azure/azure-arm-url';
 import type { StepPhase } from './cloud-remediation-plan';
 import { type ObservedState, rollbackTargetsFix } from './cloud-request-body';
 import {
@@ -324,12 +325,46 @@ async function executeWithRetry(
   return { step, success: false, error: 'Max retries exceeded' };
 }
 
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/**
+ * The URL to send for a checked ARM step. The host is fixed, and each path
+ * segment and query part is encoded again, so the step sets only the path
+ * and the query.
+ */
+export function armRequestUrl(url: URL): string {
+  const path = url.pathname
+    .split('/')
+    .map((segment) => encodeURIComponent(decodeSegment(segment)))
+    .join('/');
+  const query = [...url.searchParams]
+    .map(
+      ([key, value]) =>
+        `${encodeURIComponent(key)}=${encodeURIComponent(value)}`,
+    )
+    .join('&');
+  return `https://management.azure.com${path}${query ? `?${query}` : ''}`;
+}
+
 /** Execute a single HTTP call and return the result. */
 async function executeOnce(
   step: AzureApiStep,
   accessToken: string,
 ): Promise<AzureStepResult> {
   const url = new URL(step.url);
+  if (url.origin !== ARM_ORIGIN) {
+    return {
+      step,
+      success: false,
+      error: `Only ${ARM_ORIGIN} requests are allowed`,
+    };
+  }
   if (step.queryParams) {
     for (const [key, value] of Object.entries(step.queryParams)) {
       url.searchParams.set(key, value);
@@ -340,7 +375,7 @@ async function executeOnce(
 
   let response: Response;
   try {
-    response = await fetch(url.toString(), {
+    response = await fetch(armRequestUrl(url), {
       method: step.method,
       headers: {
         Authorization: `Bearer ${accessToken}`,

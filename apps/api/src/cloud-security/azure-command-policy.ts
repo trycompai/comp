@@ -22,6 +22,7 @@ import {
   walkBody,
   walkStrings,
 } from './cloud-request-body';
+import { ARM_ORIGIN } from './providers/azure/azure-arm-url';
 import type { StepPhase } from './cloud-remediation-plan';
 
 /**
@@ -135,7 +136,7 @@ export function checkAzureStepPolicy({
   } catch {
     return 'URL must be a valid absolute URL';
   }
-  if (url.protocol !== 'https:' || url.hostname !== ARM_HOST) {
+  if (url.origin !== ARM_ORIGIN || url.username || url.password) {
     return `only https://${ARM_HOST} requests are allowed`;
   }
   const duplicate = duplicateQueryParam(step);
