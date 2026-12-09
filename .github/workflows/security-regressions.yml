@@ -141,7 +141,33 @@ jobs:
           src/tasks/task-notifier.service.spec.ts
           src/task-management/task-item-mention-notifier.service.spec.ts
           src/notifications/check-unsubscribe.spec.ts
-          src/trigger/integration-platform/run-org-integration-checks.spec.ts --runInBand
+          src/trigger/integration-platform/run-org-integration-checks.spec.ts
+          src/vendors/vendor-assessment-source.spec.ts
+          src/vendors/vendors.service.assignee.spec.ts
+          src/trigger/vendor/vendor-risk-assessment/org-assessment-persistence.spec.ts
+          src/trigger/vendor/vendor-risk-assessment/research-input.spec.ts
+          src/trigger/vendor/vendor-risk-assessment/url-validation.spec.ts
+          src/questionnaire/questionnaire-permissions.spec.ts
+          src/policies/policy-write-fields.spec.ts
+          src/policies/policies.service.spec.ts
+          src/soa/utils/owner-admin-role.spec.ts
+          src/auth/invitation-decline.spec.ts
+          src/background-checks/background-check-request-billing.spec.ts
+          src/background-checks/background-check-payment.service.spec.ts
+          src/background-checks/background-checks.service.spec.ts
+          src/billing/billing-status-access.spec.ts
+          src/billing/billing-subscription-plans.spec.ts
+          src/billing/billing-usage.spec.ts
+          src/browserbase/browser-evidence-host-guard.spec.ts
+          src/browserbase/browser-auth-profile.service.spec.ts
+          src/attachments/attachment-access.spec.ts
+          src/attachments/attachments.controller.spec.ts
+          src/risks/risks.service.spec.ts
+          src/findings/findings.service.spec.ts
+          src/controls/controls.service.spec.ts
+          src/controls/controls.controller.spec.ts
+          src/audit/audit-coverage.spec.ts
+          src/audit/audit-log.utils.spec.ts --runInBand
       - name: Apply every migration to an empty database
         working-directory: packages/db
         run: bunx prisma migrate deploy
@@ -193,6 +219,12 @@ jobs:
           'src/app/(app)/[orgId]/page-route-guards.test.tsx'
           src/trigger/tasks/task/scheduled-notification-recipients.test.ts
           'src/app/(app)/[orgId]/people/all/components/invite-batches.test.ts'
+          'src/app/(app)/[orgId]/people/[employeeId]/get-employee-policy-statuses.test.ts'
+          'src/app/(app)/invite/invite-redirect.test.ts'
+          'src/app/(app)/setup/components/accept-invite.test.tsx'
+          'src/app/(app)/[orgId]/controls/[controlId]/components/TasksTable.test.tsx'
+          'src/app/(app)/[orgId]/trust/portal-settings/components/TrustPortalQuestionnaire.test.tsx'
+          'src/app/(app)/[orgId]/policies/[policyId]/components/PolicyControlMappings.test.tsx'
       - name: Portal policy regressions
         working-directory: apps/portal
         run: >-
@@ -205,6 +237,8 @@ jobs:
           src/app/api/portal/complete-training/route.test.ts
           'src/app/(public)/auth/device-callback/page.test.tsx'
           src/app/lib/device-sign-in-code.test.ts
+          src/lib/portal-policy-view.test.ts
+          'src/app/(public)/auth/device-auth-redirect.test.ts'
       - name: Device agent sign-in regressions
         working-directory: packages/device-agent
         run: bunx vitest run src/main/sign-in-code.spec.ts src/main/auth-callback.spec.ts && bun run typecheck
