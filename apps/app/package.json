@@ -10,7 +10,7 @@
         "@ai-sdk/openai": "^3.0.62",
         "@ai-sdk/provider": "^3.0.10",
         "@ai-sdk/react": "^3.0.177",
-        "@ai-sdk/rsc": "^2.0.175",
+        "@ai-sdk/rsc": "^2.0.275",
         "@aws-sdk/client-ec2": "^3.948.0",
         "@aws-sdk/client-lambda": "^3.948.0",
         "@aws-sdk/client-s3": "3.1013.0",
