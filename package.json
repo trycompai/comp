@@ -119,6 +119,7 @@
     "dompurify": "^3.4.12",
     "ip-address": "^10.7.4",
     "postcss": "^8.5.11",
+    "browserslist": "4.28.7",
     "prismjs": "^1.30.0",
     "qs": "^6.15.3",
     "effect": "^3.20.0",
