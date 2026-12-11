@@ -118,6 +118,7 @@
     "unzipper": "^0.12.5",
     "dompurify": "^3.4.12",
     "ip-address": "^10.7.4",
+    "mysql2": "3.23.1",
     "postcss": "^8.5.11",
     "browserslist": "4.28.7",
     "prismjs": "^1.30.0",
