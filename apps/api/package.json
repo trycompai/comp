@@ -71,7 +71,7 @@
         "@nestjs/common": "^11.0.1",
         "@nestjs/config": "^4.0.2",
         "@nestjs/core": "^11.0.1",
-        "@nestjs/platform-express": "^11.1.5",
+        "@nestjs/platform-express": "^11.2.9",
         "@nestjs/swagger": "^11.4.8",
         "@nestjs/throttler": "^6.5.0",
         "@prisma/adapter-pg": "7.6.0",
