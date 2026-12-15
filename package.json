@@ -101,7 +101,7 @@
     "zod": "^4.5.4"
   },
   "overrides": {
-    "axios": "^1.16.0",
+    "axios": "^1.20.0",
     "vitest": "^4.1.11",
     "@vitest/coverage-v8": "^4.1.11",
     "@vitest/ui": "^4.1.11",
