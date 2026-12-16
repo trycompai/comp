@@ -120,6 +120,7 @@
     "ip-address": "^10.7.4",
     "mysql2": "3.23.1",
     "postcss": "^8.5.11",
+    "source-map-js": "1.2.2",
     "browserslist": "4.28.7",
     "prismjs": "^1.30.0",
     "prosemirror-view": "1.42.3",
