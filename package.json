@@ -122,6 +122,7 @@
     "postcss": "^8.5.11",
     "browserslist": "4.28.7",
     "prismjs": "^1.30.0",
+    "prosemirror-view": "1.42.3",
     "qs": "^6.15.3",
     "effect": "^3.20.0",
     "proxy-addr": "^2.0.8",
