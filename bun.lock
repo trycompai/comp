@@ -878,6 +878,7 @@
     "effect": "^3.20.0",
     "engine.io": "^6.6.13",
     "fast-uri": "^3.1.9",
+    "follow-redirects": "1.16.2",
     "form-data": "^4.0.6",
     "hono": "^4.12.25",
     "ip-address": "^10.7.4",
@@ -4199,7 +4200,7 @@
 
     "fleetctl": ["fleetctl@4.88.1", "", { "dependencies": { "axios": "1.16.1", "rimraf": "6.1.2", "tar": "7.5.11" }, "bin": { "fleetctl": "run.js" } }, "sha512-7fWppXQyubP9us6dNllFDea8ZiDF+UcMELbkMOlrHhZPwy2CbQED0CHIdp+8MHe/vzJNslfKEnMGCHtUm/CYHA=="],
 
-    "follow-redirects": ["follow-redirects@1.16.0", "", {}, "sha512-y5rN/uOsadFT/JfYwhxRS5R7Qce+g3zG97+JrtFZlC9klX/W5hD7iiLzScI4nZqUS7DNUdhPgw4xI8W2LuXlUw=="],
+    "follow-redirects": ["follow-redirects@1.16.2", "", { "peerDependencies": { "debug": "*" }, "optionalPeers": ["debug"] }, "sha512-/kVP2U8z596Ia0gwFrwyIeo74ta5aVmSeU1FfAUMAmcEP5EP7zydmag3SLiN64NaRKef3lxsq7i/g7ltJQDGow=="],
 
     "for-each": ["for-each@0.3.5", "", { "dependencies": { "is-callable": "^1.2.7" } }, "sha512-dKx12eRCVIzqCxFGplyFKJMPvLEWgmNtUrpTiJIR5u97zEhRG8ySrtboPHZXx7daLxQVrl643cTzbab2tkQjxg=="],
 
