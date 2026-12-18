@@ -39,7 +39,10 @@ import { AssistantChatService } from './assistant-chat.service';
 import { buildTools } from './assistant-chat-tools';
 import type { AssistantChatMessage } from './assistant-chat.types';
 import { RolesService } from '../roles/roles.service';
-import { ASSISTANT_OPENAI_PROVIDER_OPTIONS } from './openai-options';
+import {
+  ASSISTANT_OPENAI_MODEL,
+  ASSISTANT_OPENAI_PROVIDER_OPTIONS,
+} from './openai-options';
 import { getAITelemetry } from '../inference-tracing';
 import { resolveAssistantChatContext } from './assistant-chat-context';
 import { refuseRemoteDownloads } from './refuse-remote-downloads';
@@ -120,7 +123,7 @@ Important:
 `;
 
       const result = streamText({
-        model: openai('gpt-5'),
+        model: openai(ASSISTANT_OPENAI_MODEL),
         system: systemPrompt,
         messages: await convertToModelMessages(messages),
         tools,
