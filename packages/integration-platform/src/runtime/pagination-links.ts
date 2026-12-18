@@ -1,7 +1,7 @@
 export function parseLinkHeader(header: string | null): { next?: string } {
   if (!header) return {};
   const links: { next?: string } = {};
-  for (const part of header.split(',')) {
+  for (const part of header.split(/,(?=\s*<)/)) {
     const match = part.match(/<([^>]+)>;\s*rel="([^"]+)"/);
     if (match && match[2] === 'next') {
       links.next = match[1];
