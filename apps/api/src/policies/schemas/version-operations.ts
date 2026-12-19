@@ -39,6 +39,6 @@ export const VERSION_OPERATIONS: Record<string, ApiOperationOptions> = {
   submitVersionForApproval: {
     summary: 'Submit version for approval',
     description:
-      'Submits a version for approval by setting pendingVersionId and updating policy status.',
+      'Submits a version for approval by setting pendingVersionId and approverId. A draft policy moves to needs_review; an already-published policy keeps its published status while the revision awaits approval.',
   },
 };
