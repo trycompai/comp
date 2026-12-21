@@ -102,6 +102,7 @@
   },
   "overrides": {
     "axios": "^1.20.0",
+    "follow-redirects": "1.16.2",
     "vitest": "^4.1.11",
     "@vitest/coverage-v8": "^4.1.11",
     "@vitest/ui": "^4.1.11",
@@ -143,6 +144,7 @@
     "markdown-it": "^14.3.0",
     "@babel/core": "^7.29.7",
     "uuid": "^11.1.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@tiptap/core": "3.30.5",
     "@tiptap/extension-blockquote": "3.30.5",
     "@tiptap/extension-bold": "3.30.5",
