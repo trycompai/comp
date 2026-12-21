@@ -18,6 +18,8 @@ import {
   multiSession,
   organization,
 } from 'better-auth/plugins';
+import { mockGoogle } from '@mockatoo/connect-better-auth';
+import type { GoogleOptions } from 'better-auth/social-providers';
 import { ac, allRoles } from '@trycompai/auth';
 import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { Redis } from '@upstash/redis';
@@ -166,16 +168,23 @@ const findLinkedAccount: FindLinkedAccount = async ({
 
 // Build social providers config
 const socialProviders: Record<string, unknown> = {};
+let googleOptions: GoogleOptions | undefined;
 
 if (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET) {
-  socialProviders.google = hardenGoogleProviderOptions({
+  googleOptions = hardenGoogleProviderOptions({
     options: {
       clientId: process.env.AUTH_GOOGLE_ID,
       clientSecret: process.env.AUTH_GOOGLE_SECRET,
     },
     findLinkedAccount,
   });
+  socialProviders.google = googleOptions;
 }
+
+// E2E only: Google sign-in goes to a hosted mock. Same guard as /api/auth/test-login.
+const mockOAuth =
+  process.env.E2E_TEST_MODE === 'true' &&
+  process.env.NODE_ENV !== 'production';
 
 if (process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET) {
   socialProviders.github = hardenGithubProviderOptions({
@@ -580,6 +589,7 @@ export const auth = betterAuth({
     // HybridAuthGuard resolves access tokens from the database. See
     // ./mcp-oauth-provider-options.ts for every option and why.
     ...buildMcpOAuthPlugins(),
+    ...(mockOAuth && googleOptions ? [mockGoogle(googleOptions)] : []),
   ],
   socialProviders,
   user: {
