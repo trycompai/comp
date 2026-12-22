@@ -89,7 +89,7 @@
     "@tailwindcss/postcss": "^4.1.10",
     "@vitejs/plugin-react": "^4.6.0",
     "autoprefixer": "^10.4.21",
-    "jsdom": "^26.1.0",
+    "jsdom": "^27.0.1",
     "postcss": "^8.5.4",
     "react": "^19.1.1",
     "react-dom": "^19.1.0",
