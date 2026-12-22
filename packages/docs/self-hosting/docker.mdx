@@ -18,6 +18,7 @@ This guide covers running Comp with Docker Compose. The stack includes:
 
 - Docker Desktop or Docker Engine installed
 - External PostgreSQL 14+ with SSL (e.g., Neon, DigitalOcean, RDS)
+- A database server certificate that names the host in `DATABASE_URL`, from a CA that Node trusts (see [Database TLS](#database-tls))
 - [Resend](https://resend.com) account for transactional email
 - [Trigger.dev](https://cloud.trigger.dev) account for background workflows
 
@@ -285,3 +286,12 @@ docker compose logs --tail=100 app
 1. Verify `DATABASE_URL` format: `postgresql://user:pass@host:5432/db?sslmode=require`
 2. Ensure your IP is allowlisted in the database firewall
 3. Test connectivity: `docker compose run --rm app sh -c "nc -zv <db-host> 5432"`
+4. For a TLS error (`P1011`, `TlsConnectionError`), see [Database TLS](#database-tls)
+
+### Database TLS
+
+For a database that is not on `localhost`, the app and portal always use TLS and verify the server certificate:
+
+- The certificate must chain to a CA that Node trusts. If your provider uses its own CA, mount the CA file in the container and set `NODE_EXTRA_CA_CERTS` to its path.
+- The certificate must name the host in `DATABASE_URL`. If you connect by IP address or by another host name, use the host name that the certificate names. Certificates that name only `*.rds.amazonaws.com` hosts are accepted for any host, for AWS RDS Proxy behind a load balancer.
+- `PRISMA_ALLOW_INSECURE_TLS=1` turns off certificate verification. It is for local development only. The app and portal refuse to connect with it when `NODE_ENV` is `production`, which the Docker images set.

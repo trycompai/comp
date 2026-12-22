@@ -1,5 +1,25 @@
-import { describe, it, expect } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
+import type { PeerCertificate } from 'node:tls';
 import { resolveSslConfig } from './ssl-config';
+
+const REMOTE_URL = 'postgresql://u:p@db.example.com:5432/x';
+
+function certFor(dnsNames: string[], commonName = dnsNames[0] ?? 'example.com'): PeerCertificate {
+  const subjectaltname = dnsNames.map((name) => `DNS:${name}`).join(', ');
+  const cert: Partial<PeerCertificate> = {
+    subject: { C: '', ST: '', L: '', O: '', OU: '', CN: commonName },
+    subjectaltname: subjectaltname || undefined,
+  };
+  return cert as PeerCertificate;
+}
+
+function identityCheck(databaseUrl: string) {
+  const result = resolveSslConfig(databaseUrl, {});
+  if (!result || !('checkServerIdentity' in result)) {
+    throw new Error('expected a host name check');
+  }
+  return result.checkServerIdentity;
+}
 
 describe('resolveSslConfig', () => {
   it('returns undefined for localhost', () => {
@@ -14,24 +34,72 @@ describe('resolveSslConfig', () => {
     expect(resolveSslConfig('postgresql://u:p@[::1]:5432/x', {})).toBeUndefined();
   });
 
-  it('returns rejectUnauthorized:false when PRISMA_ALLOW_INSECURE_TLS=1', () => {
+  it('returns rejectUnauthorized:false when PRISMA_ALLOW_INSECURE_TLS=1 outside production', () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
     expect(
-      resolveSslConfig('postgresql://u:p@db.prod.example.com:5432/x', {
-        PRISMA_ALLOW_INSECURE_TLS: '1',
-      }),
+      resolveSslConfig(REMOTE_URL, { PRISMA_ALLOW_INSECURE_TLS: '1', NODE_ENV: 'development' }),
     ).toEqual({ rejectUnauthorized: false });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
-  it('returns checkServerIdentity-noop for remote URLs (verified TLS via Node defaults)', () => {
-    const result = resolveSslConfig('postgresql://u:p@db.prod.example.com:5432/x', {});
-    expect(result).toBeDefined();
-    expect(typeof (result as { checkServerIdentity: unknown }).checkServerIdentity).toBe('function');
-    expect((result as { checkServerIdentity: () => undefined }).checkServerIdentity()).toBeUndefined();
+  it('refuses PRISMA_ALLOW_INSECURE_TLS=1 when NODE_ENV is production', () => {
+    expect(() =>
+      resolveSslConfig(REMOTE_URL, { PRISMA_ALLOW_INSECURE_TLS: '1', NODE_ENV: 'production' }),
+    ).toThrow(/PRISMA_ALLOW_INSECURE_TLS/);
   });
 
   it('treats malformed URLs as remote (defensive)', () => {
     const result = resolveSslConfig('not-a-valid-url', {});
     expect(result).toBeDefined();
-    expect(typeof (result as { checkServerIdentity: unknown }).checkServerIdentity).toBe('function');
+    expect(result && 'checkServerIdentity' in result).toBe(true);
+  });
+});
+
+describe('database server identity check', () => {
+  it('accepts a certificate that names the database host', () => {
+    const check = identityCheck(REMOTE_URL);
+    expect(check('db.example.com', certFor(['db.example.com']))).toBeUndefined();
+  });
+
+  it('accepts a wildcard certificate that covers the database host', () => {
+    const check = identityCheck(REMOTE_URL);
+    expect(check('db.example.com', certFor(['*.example.com']))).toBeUndefined();
+  });
+
+  it('refuses a certificate for a different host', () => {
+    const check = identityCheck(REMOTE_URL);
+    expect(check('db.example.com', certFor(['other.example.net']))).toBeInstanceOf(Error);
+  });
+
+  it('refuses a certificate without DNS names', () => {
+    const check = identityCheck(REMOTE_URL);
+    expect(check('db.example.com', certFor([], 'other.example.net'))).toBeInstanceOf(Error);
+  });
+
+  it('refuses a certificate for a different host when the URL uses an IP address', () => {
+    const check = identityCheck('postgresql://u:p@203.0.113.10:5432/x');
+    expect(check('203.0.113.10', certFor(['db.example.com']))).toBeInstanceOf(Error);
+  });
+
+  it('accepts an AWS RDS certificate for a different host name (RDS Proxy)', () => {
+    const check = identityCheck('postgresql://u:p@db-nlb.example.com:5432/x');
+    const cert = certFor([
+      '*.proxy-abc123.us-east-1.rds.amazonaws.com',
+      '*.endpoint.proxy-abc123.us-east-1.rds.amazonaws.com',
+    ]);
+    expect(check('db-nlb.example.com', cert)).toBeUndefined();
+  });
+
+  it('refuses a look-alike domain that only contains rds.amazonaws.com', () => {
+    const check = identityCheck(REMOTE_URL);
+    const cert = certFor(['db.rds.amazonaws.com.example.net']);
+    expect(check('db.example.com', cert)).toBeInstanceOf(Error);
+  });
+
+  it('refuses a certificate that mixes AWS RDS names and other names', () => {
+    const check = identityCheck(REMOTE_URL);
+    const cert = certFor(['db.us-east-1.rds.amazonaws.com', 'other.example.net']);
+    expect(check('db.example.com', cert)).toBeInstanceOf(Error);
   });
 });
