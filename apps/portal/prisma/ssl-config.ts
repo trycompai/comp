@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { checkServerIdentity, type PeerCertificate } from 'node:tls';
 
 // Each app keeps an identical copy in <app>/prisma/ssl-config.ts, because the
@@ -13,15 +14,14 @@ export type SslConfig = undefined | VerifiedTls | UnverifiedTls;
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1']);
 const AWS_RDS_DOMAIN_SUFFIX = '.rds.amazonaws.com';
 
-function isLocalhostUrl(connectionString: string): boolean {
+function urlHost(connectionString: string): string | undefined {
   try {
     const { hostname } = new URL(connectionString);
-    const stripped = hostname.replace(/^\[/, '').replace(/\]$/, '');
-    return LOCAL_HOSTNAMES.has(stripped);
+    return hostname.replace(/^\[/, '').replace(/\]$/, '');
   } catch {
     // Malformed URL — be conservative and treat as remote so we don't
     // accidentally disable TLS verification.
-    return false;
+    return undefined;
   }
 }
 
@@ -70,12 +70,22 @@ export function resolveSslConfig(
   databaseUrl: string,
   env: Partial<NodeJS.ProcessEnv> = process.env,
 ): SslConfig {
-  if (isLocalhostUrl(databaseUrl)) return undefined;
+  const databaseHost = urlHost(databaseUrl);
+  if (databaseHost && LOCAL_HOSTNAMES.has(databaseHost)) return undefined;
   if (insecureTlsAllowed(env)) return { rejectUnauthorized: false };
   // The chain is verified against Node's default trust store (plus
   // NODE_EXTRA_CA_CERTS), and the certificate must name the database host.
   // Do not set `ssl.ca`: it replaces the default store, and the RDS bundle
   // does not contain Amazon Root CA 1, where RDS Proxy chains terminate
   // (P1011 / TlsConnectionError).
-  return { checkServerIdentity: checkDatabaseServerIdentity };
+  if (!databaseHost || !isIP(databaseHost)) {
+    return { checkServerIdentity: checkDatabaseServerIdentity };
+  }
+  // pg sends no server name for an IP address, and Node 22 then gives
+  // 'localhost' to the check. Use the IP address from the URL instead.
+  return {
+    checkServerIdentity: (_host, cert) => {
+      return checkDatabaseServerIdentity(databaseHost, cert);
+    },
+  };
 }

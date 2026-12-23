@@ -82,6 +82,17 @@ describe('database server identity check', () => {
     expect(check('203.0.113.10', certFor(['db.example.com']))).toBeInstanceOf(Error);
   });
 
+  // Node 22 gives 'localhost' to the check when the client connects to an IP address.
+  it.each([
+    ['203.0.113.10', '203.0.113.10'],
+    ['[2001:db8::10]', '2001:DB8:0:0:0:0:0:10'],
+  ])('checks the IP address of the URL %s, not the host from Node', (urlHost, certIp) => {
+    const check = identityCheck(`postgresql://u:p@${urlHost}:5432/x`);
+    const cert = { ...certFor([]), subjectaltname: `IP Address:${certIp}` };
+    expect(check('localhost', cert)).toBeUndefined();
+    expect(check('localhost', certFor(['localhost']))).toBeInstanceOf(Error);
+  });
+
   it('accepts an AWS RDS certificate for a different host name (RDS Proxy)', () => {
     const check = identityCheck('postgresql://u:p@db-nlb.example.com:5432/x');
     const cert = certFor([

@@ -293,5 +293,5 @@ docker compose logs --tail=100 app
 For a database that is not on `localhost`, the app and portal always use TLS and verify the server certificate:
 
 - The certificate must chain to a CA that Node trusts. If your provider uses its own CA, mount the CA file in the container and set `NODE_EXTRA_CA_CERTS` to its path.
-- The certificate must name the host in `DATABASE_URL`. If you connect by IP address or by another host name, use the host name that the certificate names. Certificates that name only `*.rds.amazonaws.com` hosts are accepted for any host, for AWS RDS Proxy behind a load balancer.
+- The certificate must name the host in `DATABASE_URL`. If it does not, use a host name or an IP address that the certificate names. Certificates that name only `*.rds.amazonaws.com` hosts are accepted for any host, for AWS RDS Proxy behind a load balancer.
 - `PRISMA_ALLOW_INSECURE_TLS=1` turns off certificate verification. It is for local development only. The app and portal refuse to connect with it when `NODE_ENV` is `production`, which the Docker images set.
