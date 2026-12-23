@@ -41,3 +41,21 @@ export async function unlinkForeignPolicyFromOwnControl({
     data: { policies: { disconnect: { id: policyId } } },
   });
 }
+
+// Control links are stored in two places: the implicit Policy.controls relation
+// and, per framework instance, in FrameworkControlPolicyLink. Reading a policy's
+// controls has to cover both.
+export function mergeLinkedControls<T extends { id: string }>({
+  controls,
+  frameworkControlLinks,
+}: {
+  controls?: T[];
+  frameworkControlLinks?: Array<{ control: T }>;
+}): T[] {
+  const byId = new Map<string, T>();
+  for (const control of controls ?? []) byId.set(control.id, control);
+  for (const { control } of frameworkControlLinks ?? []) {
+    byId.set(control.id, control);
+  }
+  return [...byId.values()];
+}
