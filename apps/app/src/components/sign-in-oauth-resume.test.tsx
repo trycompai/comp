@@ -57,16 +57,12 @@ describe('sign-in components resume a pending OAuth authorization', () => {
     expect(magicLinkRequest().callbackURL).toBe(APP_CALLBACK);
   });
 
-  it('adds the one extra encoding layer the magic-link verify decodes', async () => {
-    // better-auth 1.7.7 decodeURIComponent()s the magic-link callbackURL after
-    // parsing it (magic-link/index.mjs:136,162); every other callback path does
-    // not. Without the extra layer the authorize parameters arrive changed.
+  it('keeps the escaped magic-link callback as it is', async () => {
     render(<MagicLinkSignIn oauthResumePath={ESCAPED_RESUME_PATH} />);
 
     await submitMagicLink();
 
-    const { callbackURL } = magicLinkRequest();
-    expect(decodeURIComponent(callbackURL)).toBe(ESCAPED_RESUME_PATH);
+    expect(magicLinkRequest().callbackURL).toBe(ESCAPED_RESUME_PATH);
   });
 
   it('keeps the escaped social callback as it is', async () => {

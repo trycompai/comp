@@ -1,23 +1,14 @@
 /**
- * The real better-auth 1.7.7 magic-link plugin, end to end: the resume path
- * built here goes into the emailed callbackURL and comes back out of the verify
- * redirect unchanged.
- *
- * This pins the workaround in `toMagicLinkCallbackURL`. 1.7.7's verify endpoint
- * decodes the callbackURL one extra time (magic-link/index.mjs:136,162), which
- * is why the callback carries an extra encoding layer. When a later better-auth
- * removes that decode (upstream 1.7.8, #11174), this test fails — then delete
- * the extra layer, not the test.
+ * The real better-auth magic-link plugin, end to end: the resume path built
+ * here goes into the emailed callbackURL and comes back out of the verify
+ * redirect unchanged. This holds from better-auth 1.7.8; older versions decode
+ * the callbackURL one extra time and change the escaped values.
  */
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { magicLink } from 'better-auth/plugins';
 import { describe, expect, it } from 'vitest';
-import {
-  buildOAuthResumePath,
-  toMagicLinkCallbackURL,
-  type SearchParams,
-} from './oauth-query';
+import { buildOAuthResumePath, type SearchParams } from './oauth-query';
 
 const BASE_URL = 'https://api.example.test';
 const SECRET = 'section-04-magic-link-round-trip-secret';
@@ -77,7 +68,7 @@ describe('magic-link sign-in resumes the authorize request', () => {
     const resumePath = buildOAuthResumePath(AUTHORIZE_PARAMS);
     if (resumePath === null) throw new Error('the signed query should resume');
 
-    const signIn = await requestMagicLink(auth, toMagicLinkCallbackURL(resumePath));
+    const signIn = await requestMagicLink(auth, resumePath);
     expect(signIn.status).toBe(200);
     expect(emailed).toHaveLength(1);
 

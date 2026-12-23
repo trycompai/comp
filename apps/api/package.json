@@ -61,8 +61,8 @@
         "@aws-sdk/client-wafv2": "^3.948.0",
         "@aws-sdk/lib-storage": "3.1013.0",
         "@aws-sdk/s3-request-presigner": "3.1013.0",
-        "@better-auth/mcp": "1.7.7",
-        "@better-auth/oauth-provider": "1.7.7",
+        "@better-auth/mcp": "1.7.16",
+        "@better-auth/oauth-provider": "1.7.16",
         "@browserbasehq/sdk": "2.6.0",
         "@browserbasehq/stagehand": "^3.7.0",
         "@inference/tracing": "^0.0.21",
@@ -96,7 +96,7 @@
         "ai": "^6.0.175",
         "archiver": "^7.0.1",
         "axios": "^1.16.0",
-        "better-auth": "1.7.7",
+        "better-auth": "1.7.16",
         "class-transformer": "^0.5.1",
         "class-validator": "^0.14.2",
         "docx": "^9.7.1",
@@ -108,7 +108,7 @@
         "jose": "^6.0.12",
         "jspdf": "^4.2.0",
         "jspdf-autotable": "^5.0.8",
-        "mammoth": "^1.8.0",
+        "mammoth": "^1.12.3",
         "nanoid": "^5.1.6",
         "pdf-lib": "^1.17.1",
         "playwright-core": "^1.57.0",
@@ -168,7 +168,7 @@
             "^.+\\.(t|j)sx?$": "ts-jest"
         },
         "transformIgnorePatterns": [
-            "node_modules/(?!(@maced/api-client|better-auth)/)"
+            "node_modules/(?!(@maced/api-client|better-auth|domutils|domhandler|dom-serializer|domelementtype|entities)/)"
         ],
         "collectCoverageFrom": [
             "**/*.(t|j)s"
