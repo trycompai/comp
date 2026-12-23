@@ -59,32 +59,6 @@ export function buildOAuthResumePath(searchParams: SearchParams): string | null 
   return resumeQuery ? `${AUTHORIZE_PATH}?${resumeQuery}` : AUTHORIZE_PATH;
 }
 
-/**
- * The magic-link `callbackURL` for a resume path.
- *
- * better-auth 1.7.7's magic-link verify parses its query and then runs
- * `decodeURIComponent` over the whole callbackURL
- * (dist/plugins/magic-link/index.mjs:136,162) — one extra decode that no other
- * callback path does. It eats a layer of percent-encoding inside our query
- * values: `state=a%2Bb%25c` arrives as `a b%c`, an escaped `&` in
- * `redirect_uri` splits the authorize request, and the client rejects the
- * changed state. Emitting every value with one extra layer leaves the resume
- * path byte-identical after that decode. Only magic links get this; social
- * callbacks are not re-decoded.
- */
-export function toMagicLinkCallbackURL(resumePath: string): string {
-  const separator = resumePath.indexOf('?');
-  if (separator === -1) return resumePath;
-  const params = new URLSearchParams(resumePath.slice(separator + 1));
-  const query = [...params.entries()]
-    .map(
-      ([key, value]) =>
-        `${encodeURIComponent(key)}=${encodeURIComponent(encodeURIComponent(value))}`,
-    )
-    .join('&');
-  return `${resumePath.slice(0, separator)}?${query}`;
-}
-
 function serialize(searchParams: SearchParams, keep: (key: string) => boolean): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(searchParams)) {
