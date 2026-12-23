@@ -181,6 +181,7 @@
     "@tiptap/react": "3.30.5",
     "@tiptap/starter-kit": "3.30.5",
     "@tiptap/suggestion": "3.30.5",
-    "node-forge": "1.4.4"
+    "node-forge": "1.4.4",
+    "domutils": "4.1.0"
   }
 }
