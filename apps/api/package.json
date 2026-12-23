@@ -108,7 +108,7 @@
         "jose": "^6.0.12",
         "jspdf": "^4.2.0",
         "jspdf-autotable": "^5.0.8",
-        "mammoth": "^1.8.0",
+        "mammoth": "^1.12.3",
         "nanoid": "^5.1.6",
         "pdf-lib": "^1.17.1",
         "playwright-core": "^1.57.0",
