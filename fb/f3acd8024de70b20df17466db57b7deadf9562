@@ -1,0 +1,28 @@
+apps/api/package.json
+  h_cf0fdb4da2fef1 111
+apps/app/package.json
+  h_cf0fdb4da2fef1 103,168
+apps/browser-extension/security-questionnaire-ext/package.json
+  h_cf0fdb4da2fef1 16
+apps/framework-editor/package.json
+  h_cf0fdb4da2fef1 39
+apps/portal/package.json
+  h_cf0fdb4da2fef1 47
+bun.lock
+  h_cf0fdb4da2fef1 173,322,387,408,452,506,803,871,878,888,919-920,985-989,1395,1397,1399,1401,1403-1405,1585-1586,3365,3433,3689-3691,3693,3701,3783,4009,4373,4383,4423,4437,4727,4945,4967,5021-5022,5185,5265,5379,5381,5993,6207,6209,6227,6229,6479,6491,7521-7524,7533-7534,7761-7762,8145-8147,9087-9092,9309,9833-9834
+package.json
+  h_cf0fdb4da2fef1 102,120,128
+packages/ui/package.json
+  h_cf0fdb4da2fef1 92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fbf3acd8024de70b20df17466db57b7deadf9562",
+  "prompts": {},
+  "humans": {
+    "h_cf0fdb4da2fef1": {
+      "author": "tofikwest <tofik@trycomp.ai>"
+    }
+  }
+}
