@@ -168,7 +168,7 @@
             "^.+\\.(t|j)sx?$": "ts-jest"
         },
         "transformIgnorePatterns": [
-            "node_modules/(?!(@maced/api-client|better-auth)/)"
+            "node_modules/(?!(@maced/api-client|better-auth|domutils|domhandler|dom-serializer|domelementtype|entities)/)"
         ],
         "collectCoverageFrom": [
             "**/*.(t|j)s"
