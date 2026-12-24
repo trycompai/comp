@@ -63,6 +63,8 @@ const LINUX_INSTRUCTIONS: Record<DeviceCheckType, InstructionSet> = {
       'Set "Automatic Screen Lock Delay" to immediately',
       'KDE: Open System Settings > Workspace Behavior > Screen Locking',
       'Set "Lock screen automatically after" to 15 minutes or less',
+      'Hyprland (Omarchy): Set idle.lock to 900 or less in ~/.config/omarchy/shell.json and run: omarchy toggle idle allow-idle',
+      'Hyprland (hypridle): Configure general { lock_cmd = pidof hyprlock || hyprlock } and a multiline listener block with timeout <= 900 in ~/.config/hypr/hypridle.conf, then restart hypridle',
     ],
   },
   password_policy: {
@@ -144,6 +146,40 @@ const WINDOWS_INSTRUCTIONS: Record<DeviceCheckType, InstructionSet> = {
       'If a third-party antivirus is installed, ensure it is active and up to date',
     ],
   },
+};
+
+export const OMARCHY_SCREEN_LOCK_INSTRUCTIONS: InstructionSet = {
+  description: 'Enable Omarchy screen lock with a 15-minute timeout',
+  steps: [
+    'Click "Fix" to set idle.lock to 900 seconds (15 minutes) and disable Stay Awake, or apply manually:',
+    'Open ~/.config/omarchy/shell.json',
+    'Set "idle": { "lock": 900 } (or any positive value <= 900 seconds)',
+    'Ensure Stay Awake is off: omarchy toggle idle allow-idle',
+    'Ensure the Omarchy shell is running: omarchy restart shell',
+  ],
+};
+
+export const OMARCHY_MANUAL_SCREEN_LOCK_INSTRUCTIONS: InstructionSet = {
+  description: 'Enable Omarchy screen lock with a 15-minute timeout',
+  steps: [
+    'Ensure the Omarchy shell is running: omarchy restart shell',
+    'Verify neither "omarchy.idle" nor "omarchy.lock" is in "disabledPlugins" in ~/.config/omarchy/shell.json',
+    'Set "idle": { "lock": 900 } (or any positive value <= 900 seconds) in ~/.config/omarchy/shell.json',
+    'Ensure Stay Awake is off: omarchy toggle idle allow-idle',
+    'Verify password PAM authentication is enabled for the Omarchy lock screen',
+  ],
+};
+
+export const HYPRLAND_SCREEN_LOCK_INSTRUCTIONS: InstructionSet = {
+  description: 'Enable Hyprland screen lock with a 15-minute timeout',
+  steps: [
+    'Install and run hypridle + hyprlock (or swayidle + swaylock)',
+    'Add multiline general and listener blocks to ~/.config/hypr/hypridle.conf:',
+    'general {\n  lock_cmd = pidof hyprlock || hyprlock\n}',
+    'listener {\n  timeout = 900\n  on-timeout = loginctl lock-session\n}',
+    'Start or restart hypridle so the updated config takes effect (and autostart it from Hyprland)',
+    'Alternatively with swayidle + swaylock: swayidle -w timeout 900 "swaylock -f"',
+  ],
 };
 
 /**
