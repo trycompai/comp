@@ -124,7 +124,7 @@
     "prismjs": "^1.30.0",
     "prosemirror-view": "1.42.3",
     "qs": "^6.15.3",
-    "effect": "^3.20.0",
+    "effect": "3.22.1",
     "es-toolkit": "1.53.1",
     "proxy-addr": "^2.0.8",
     "adm-zip": "^0.6.1",
