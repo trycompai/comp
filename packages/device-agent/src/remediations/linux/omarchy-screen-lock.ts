@@ -1,5 +1,6 @@
 import {
   invokeOmarchyShell,
+  OMARCHY_IPC_COMMAND,
   OMARCHY_MAX_IDLE_TIME_SECONDS,
   readOmarchyIdleStatus,
   readOmarchyLockStatus,
@@ -13,7 +14,7 @@ function fail(message: string): RemediationResult {
 }
 
 function disableStayAwake(env: NodeJS.ProcessEnv): void {
-  invokeOmarchyShell({ args: ['idle', 'enable'], env });
+  invokeOmarchyShell({ args: OMARCHY_IPC_COMMAND.IDLE_ENABLE, env });
 }
 
 export function remediateOmarchyIdle({
@@ -53,6 +54,7 @@ export function remediateOmarchyIdle({
   if (needsTimeoutFix) {
     const updateResult = updateOmarchyShellLockTimeout(env);
     if ('error' in updateResult) return fail(updateResult.error);
+
     if (updateResult.updated) {
       actions.push(`set idle.lock to ${OMARCHY_MAX_IDLE_TIME_SECONDS} seconds`);
     }

@@ -7,6 +7,12 @@ import { buildBoundedCheckResult, LINUX_MAX_IDLE_SECONDS } from './idle-evaluati
 export const DEFAULT_OMARCHY_PATH = '/usr/share/omarchy';
 export const OMARCHY_MAX_IDLE_TIME_SECONDS = LINUX_MAX_IDLE_SECONDS;
 
+export const OMARCHY_IPC_COMMAND = {
+  IDLE_STATUS: ['idle', 'status'],
+  IDLE_ENABLE: ['idle', 'enable'],
+  LOCK_STATUS: ['lock', 'status'],
+} as const;
+
 export interface OmarchyIdleStatus {
   lock: number;
   stayAwake: boolean;
@@ -80,6 +86,7 @@ function invokeOmarchyShellJson({
   try {
     const output = invokeOmarchyShell({ args, env });
     if (!output) return null;
+
     const parsed: unknown = JSON.parse(output);
     return isPlainObject(parsed) ? parsed : null;
   } catch {
@@ -90,11 +97,13 @@ function invokeOmarchyShellJson({
 export function readOmarchyIdleStatus(
   env: NodeJS.ProcessEnv = process.env,
 ): OmarchyIdleStatus | null {
-  const parsed = invokeOmarchyShellJson({ args: ['idle', 'status'], env });
+  const parsed = invokeOmarchyShellJson({ args: OMARCHY_IPC_COMMAND.IDLE_STATUS, env });
   if (!parsed) return null;
 
   if (typeof parsed.lock !== 'number' || !Number.isFinite(parsed.lock)) return null;
+
   if (typeof parsed.stayAwake !== 'boolean') return null;
+
   if (typeof parsed.stayAwakeStateLoaded !== 'boolean') return null;
 
   const screensaver =
@@ -115,7 +124,7 @@ export function readOmarchyIdleStatus(
 export function readOmarchyLockStatus(
   env: NodeJS.ProcessEnv = process.env,
 ): OmarchyLockStatus | null {
-  const parsed = invokeOmarchyShellJson({ args: ['lock', 'status'], env });
+  const parsed = invokeOmarchyShellJson({ args: OMARCHY_IPC_COMMAND.LOCK_STATUS, env });
   if (!parsed || typeof parsed.passwordPam !== 'boolean') return null;
 
   return {

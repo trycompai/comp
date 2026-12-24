@@ -5,7 +5,22 @@ import type { IdleListener, ParsedIdleConfig } from './idle-evaluation';
 import { errnoCode, expandHomePath, readBoundedRegularFile } from './proc-utils';
 import { tokenizeShellWords } from './shell-tokens';
 
-const SWAYIDLE_SINGLE_ARG_EVENTS = new Set(['unlock', 'before-sleep', 'after-resume', 'idlehint']);
+const SWAYIDLE_EVENT = {
+  TIMEOUT: 'timeout',
+  RESUME: 'resume',
+  LOCK: 'lock',
+  UNLOCK: 'unlock',
+  BEFORE_SLEEP: 'before-sleep',
+  AFTER_RESUME: 'after-resume',
+  IDLEHINT: 'idlehint',
+} as const;
+
+const SWAYIDLE_SINGLE_ARG_EVENTS: ReadonlySet<string> = new Set([
+  SWAYIDLE_EVENT.UNLOCK,
+  SWAYIDLE_EVENT.BEFORE_SLEEP,
+  SWAYIDLE_EVENT.AFTER_RESUME,
+  SWAYIDLE_EVENT.IDLEHINT,
+]);
 const DECIMAL_INTEGER = /^\d+$/;
 
 export interface SwayidleResolutionResult {
@@ -21,6 +36,7 @@ type SwayidleFileLoad =
 
 function parseDecimalTimeout(raw: string): number | null {
   if (!DECIMAL_INTEGER.test(raw)) return null;
+
   const value = Number(raw);
   return Number.isSafeInteger(value) ? value : null;
 }
@@ -33,7 +49,7 @@ function parseSwayidleCliEvents(tokens: string[]): ParsedIdleConfig {
   while (i < tokens.length) {
     const keyword = tokens[i];
 
-    if (keyword === 'timeout') {
+    if (keyword === SWAYIDLE_EVENT.TIMEOUT) {
       const timeoutStr = tokens[i + 1];
       const command = tokens[i + 2];
       if (timeoutStr === undefined || command === undefined) break;
@@ -43,14 +59,15 @@ function parseSwayidleCliEvents(tokens: string[]): ParsedIdleConfig {
         listeners.push({ timeout, onTimeout: command });
       }
       i += 3;
-      if (tokens[i] === 'resume' && tokens[i + 1] !== undefined) {
+      if (tokens[i] === SWAYIDLE_EVENT.RESUME && tokens[i + 1] !== undefined) {
         i += 2;
       }
       continue;
     }
 
-    if (keyword === 'lock') {
+    if (keyword === SWAYIDLE_EVENT.LOCK) {
       if (tokens[i + 1] === undefined) break;
+
       lockCmd = tokens[i + 1];
       i += 2;
       continue;
@@ -72,16 +89,19 @@ function parseSwayidleConfigLine(tokens: string[]): {
   lockCmd?: string;
 } {
   if (tokens.length === 0) return {};
+
   const keyword = tokens[0];
 
-  if (keyword === 'timeout') {
-    const validArity = tokens.length === 3 || (tokens.length === 5 && tokens[3] === 'resume');
+  if (keyword === SWAYIDLE_EVENT.TIMEOUT) {
+    const validArity =
+      tokens.length === 3 || (tokens.length === 5 && tokens[3] === SWAYIDLE_EVENT.RESUME);
     if (!validArity) return {};
+
     const timeout = parseDecimalTimeout(tokens[1]);
     return timeout !== null ? { listener: { timeout, onTimeout: tokens[2] } } : {};
   }
 
-  if (keyword === 'lock' && tokens.length === 2) {
+  if (keyword === SWAYIDLE_EVENT.LOCK && tokens.length === 2) {
     return { lockCmd: tokens[1] };
   }
 

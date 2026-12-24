@@ -13,6 +13,12 @@ import { resolveSwayidleConfig } from './swayidle-config';
 
 const CONFIG_MTIME_TOLERANCE_MS = 1000;
 
+const HYPRLAND_PROCESS = {
+  COMPOSITOR: 'Hyprland',
+  HYPRIDLE: 'hypridle',
+  SWAYIDLE: 'swayidle',
+} as const;
+
 type IdleConfigResolution =
   | {
       ok: true;
@@ -52,15 +58,15 @@ export function isHyprlandSession(env: NodeJS.ProcessEnv = process.env): boolean
 
   // Hyprland creates WAYLAND_DISPLAY for child clients, so its own /proc/environ lacks it.
   const hyprlandProcs = findSessionProcesses({
-    commNames: ['Hyprland'],
+    commNames: [HYPRLAND_PROCESS.COMPOSITOR],
     sessionEnv: env,
     requireWaylandDisplay: false,
-  }).get('Hyprland');
+  }).get(HYPRLAND_PROCESS.COMPOSITOR);
   return Boolean(hyprlandProcs && hyprlandProcs.length > 0);
 }
 
 const HYPRIDLE_DAEMON: IdleDaemonDescriptor = {
-  daemonName: 'hypridle',
+  daemonName: HYPRLAND_PROCESS.HYPRIDLE,
   method: 'hypridle (Hyprland)',
   lockCmdKey: 'general.lock_cmd',
   staleMessage:
@@ -73,7 +79,7 @@ const HYPRIDLE_DAEMON: IdleDaemonDescriptor = {
         result: buildBoundedCheckResult({
           passed: false,
           method: 'hypridle (Hyprland)',
-          rawData: { daemon: 'hypridle', configPath: null },
+          rawData: { daemon: HYPRLAND_PROCESS.HYPRIDLE, configPath: null },
           message: 'hypridle is running, but no hypridle.conf configuration file was found',
         }),
       };
@@ -94,7 +100,11 @@ const HYPRIDLE_DAEMON: IdleDaemonDescriptor = {
         result: buildBoundedCheckResult({
           passed: false,
           method: 'hypridle (Hyprland)',
-          rawData: { daemon: 'hypridle', configPath: resolved.configPath, error: code },
+          rawData: {
+            daemon: HYPRLAND_PROCESS.HYPRIDLE,
+            configPath: resolved.configPath,
+            error: code,
+          },
           message: `hypridle is running, but its configuration file could not be read (${code})`,
         }),
       };
@@ -103,7 +113,7 @@ const HYPRIDLE_DAEMON: IdleDaemonDescriptor = {
 };
 
 const SWAYIDLE_DAEMON: IdleDaemonDescriptor = {
-  daemonName: 'swayidle',
+  daemonName: HYPRLAND_PROCESS.SWAYIDLE,
   method: 'swayidle (Hyprland)',
   lockCmdKey: 'lock',
   staleMessage:
@@ -117,7 +127,7 @@ const SWAYIDLE_DAEMON: IdleDaemonDescriptor = {
           passed: false,
           method: 'swayidle (Hyprland)',
           rawData: {
-            daemon: 'swayidle',
+            daemon: HYPRLAND_PROCESS.SWAYIDLE,
             configPath: resolved.configPath,
             error: resolved.explicitConfigError,
           },
@@ -190,6 +200,7 @@ function checkIdleProcesses({
     });
 
     if (result.passed) return result;
+
     firstFailure ??= result;
   }
 
@@ -203,25 +214,26 @@ export function checkHyprlandScreenLock(env: NodeJS.ProcessEnv = process.env): C
   }
 
   const procMap = findSessionProcesses({
-    commNames: ['hypridle', 'swayidle'],
+    commNames: [HYPRLAND_PROCESS.HYPRIDLE, HYPRLAND_PROCESS.SWAYIDLE],
     sessionEnv: env,
   });
 
   const hypridleResult = checkIdleProcesses({
-    processes: procMap.get('hypridle') ?? [],
+    processes: procMap.get(HYPRLAND_PROCESS.HYPRIDLE) ?? [],
     env,
     daemon: HYPRIDLE_DAEMON,
   });
   if (hypridleResult?.passed) return hypridleResult;
 
   const swayidleResult = checkIdleProcesses({
-    processes: procMap.get('swayidle') ?? [],
+    processes: procMap.get(HYPRLAND_PROCESS.SWAYIDLE) ?? [],
     env,
     daemon: SWAYIDLE_DAEMON,
   });
   if (swayidleResult?.passed) return swayidleResult;
 
   if (hypridleResult !== null) return hypridleResult;
+
   if (swayidleResult !== null) return swayidleResult;
 
   const omarchyInstalled = isOmarchyInstalled(env);

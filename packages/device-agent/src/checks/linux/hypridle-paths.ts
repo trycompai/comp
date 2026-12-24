@@ -131,9 +131,11 @@ function loadSourceMatches({
 
   for (const filePath of matchedPaths) {
     if (context.sourceFiles.length >= MAX_SOURCE_FILES) break;
+
     try {
       const real = realpathSync(filePath);
       if (context.visitedRealPaths.has(real)) continue;
+
       context.visitedRealPaths.add(real);
 
       const { content, mtimeMs } = readBoundedRegularFile({ filePath: real });

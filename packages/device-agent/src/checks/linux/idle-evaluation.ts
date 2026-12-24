@@ -1,11 +1,26 @@
-import type { CheckResult } from '../../shared/types';
-import { classifyLockCommand, extractSanitizedCommandName } from './lock-command';
+import type { CheckResult, ValueOf } from '../../shared/types';
+import {
+  classifyLockCommand,
+  extractSanitizedCommandName,
+  LOCK_COMMAND_KIND,
+} from './lock-command';
 
 export const LINUX_MAX_IDLE_SECONDS = 15 * 60;
 // Mirrors CheckDetailsDto in apps/api/src/device-agent/dto/check-in.dto.ts.
 const DTO_MAX_METHOD = 100;
 const DTO_MAX_RAW = 2000;
 const DTO_MAX_MESSAGE = 1000;
+
+export const IDLE_EVALUATION_STATUS = {
+  PASS: 'pass',
+  TIMEOUT_TOO_LONG: 'timeout_too_long',
+  MISSING_LOCK_CMD: 'missing_lock_cmd',
+  UNRECOGNIZED_LOCK_CMD: 'unrecognized_lock_cmd',
+  CONDITIONAL_ONLY: 'conditional_only',
+  NO_LOCK_LISTENER: 'no_lock_listener',
+} as const;
+
+export type IdleEvaluationStatus = ValueOf<typeof IDLE_EVALUATION_STATUS>;
 
 export interface IdleListener {
   timeout: number;
@@ -20,15 +35,20 @@ export interface ParsedIdleConfig {
 }
 
 export type IdleEvaluation =
-  | { status: 'pass'; timeoutSeconds: number }
-  | { status: 'timeout_too_long'; timeoutSeconds: number }
-  | { status: 'missing_lock_cmd'; timeoutSeconds: number }
-  | { status: 'unrecognized_lock_cmd'; timeoutSeconds: number; lockBin: string | null }
-  | { status: 'conditional_only' }
-  | { status: 'no_lock_listener' };
+  | { status: typeof IDLE_EVALUATION_STATUS.PASS; timeoutSeconds: number }
+  | { status: typeof IDLE_EVALUATION_STATUS.TIMEOUT_TOO_LONG; timeoutSeconds: number }
+  | { status: typeof IDLE_EVALUATION_STATUS.MISSING_LOCK_CMD; timeoutSeconds: number }
+  | {
+      status: typeof IDLE_EVALUATION_STATUS.UNRECOGNIZED_LOCK_CMD;
+      timeoutSeconds: number;
+      lockBin: string | null;
+    }
+  | { status: typeof IDLE_EVALUATION_STATUS.CONDITIONAL_ONLY }
+  | { status: typeof IDLE_EVALUATION_STATUS.NO_LOCK_LISTENER };
 
 function truncate({ text, maxLength }: { text: string; maxLength: number }): string {
   if (text.length <= maxLength) return text;
+
   return `${text.slice(0, maxLength - 3)}...`;
 }
 
@@ -83,7 +103,7 @@ export function evaluateIdleListeners({
 }): IdleEvaluation {
   const lockCmdResult = config.lockCmd
     ? classifyLockCommand({ command: config.lockCmd, env, checkExecutable })
-    : { kind: 'none' as const };
+    : { kind: LOCK_COMMAND_KIND.NONE };
 
   let shortestValidTimeout: number | null = null;
   let shortestUnbackedLoginctlTimeout: number | null = null;
@@ -97,15 +117,16 @@ export function evaluateIdleListeners({
       env,
       checkExecutable,
     });
-    if (classification.kind === 'none') continue;
+    if (classification.kind === LOCK_COMMAND_KIND.NONE) continue;
 
     if (listener.conditional) {
       sawConditionalLock = true;
       continue;
     }
 
-    const locker = classification.kind === 'direct' ? classification : lockCmdResult;
-    if (locker.kind !== 'direct') {
+    const locker =
+      classification.kind === LOCK_COMMAND_KIND.DIRECT ? classification : lockCmdResult;
+    if (locker.kind !== LOCK_COMMAND_KIND.DIRECT) {
       shortestUnbackedLoginctlTimeout = minTimeout({
         current: shortestUnbackedLoginctlTimeout,
         candidate: listener.timeout,
@@ -121,26 +142,30 @@ export function evaluateIdleListeners({
 
   if (shortestValidTimeout !== null) {
     return shortestValidTimeout <= maxIdleSeconds
-      ? { status: 'pass', timeoutSeconds: shortestValidTimeout }
-      : { status: 'timeout_too_long', timeoutSeconds: shortestValidTimeout };
+      ? { status: IDLE_EVALUATION_STATUS.PASS, timeoutSeconds: shortestValidTimeout }
+      : { status: IDLE_EVALUATION_STATUS.TIMEOUT_TOO_LONG, timeoutSeconds: shortestValidTimeout };
   }
 
   if (shortestUnbackedLoginctlTimeout !== null) {
     if (!config.lockCmd?.trim()) {
-      return { status: 'missing_lock_cmd', timeoutSeconds: shortestUnbackedLoginctlTimeout };
+      return {
+        status: IDLE_EVALUATION_STATUS.MISSING_LOCK_CMD,
+        timeoutSeconds: shortestUnbackedLoginctlTimeout,
+      };
     }
+
     return {
-      status: 'unrecognized_lock_cmd',
+      status: IDLE_EVALUATION_STATUS.UNRECOGNIZED_LOCK_CMD,
       timeoutSeconds: shortestUnbackedLoginctlTimeout,
       lockBin: extractSanitizedCommandName(config.lockCmd),
     };
   }
 
   if (sawConditionalLock) {
-    return { status: 'conditional_only' };
+    return { status: IDLE_EVALUATION_STATUS.CONDITIONAL_ONLY };
   }
 
-  return { status: 'no_lock_listener' };
+  return { status: IDLE_EVALUATION_STATUS.NO_LOCK_LISTENER };
 }
 
 function formatEvaluationMessage({
@@ -153,19 +178,19 @@ function formatEvaluationMessage({
   lockCmdKey: string;
 }): string {
   switch (evaluation.status) {
-    case 'pass':
+    case IDLE_EVALUATION_STATUS.PASS:
       return `Screen locks after ${evaluation.timeoutSeconds} seconds (${daemonName})`;
-    case 'timeout_too_long':
+    case IDLE_EVALUATION_STATUS.TIMEOUT_TOO_LONG:
       return `Screen locks after ${evaluation.timeoutSeconds} seconds via ${daemonName} (must be ${LINUX_MAX_IDLE_SECONDS} seconds or less)`;
-    case 'missing_lock_cmd':
+    case IDLE_EVALUATION_STATUS.MISSING_LOCK_CMD:
       return `${daemonName} triggers loginctl lock-session after ${evaluation.timeoutSeconds} seconds, but ${lockCmdKey} is not configured`;
-    case 'unrecognized_lock_cmd':
+    case IDLE_EVALUATION_STATUS.UNRECOGNIZED_LOCK_CMD:
       return evaluation.lockBin
         ? `${daemonName} ${lockCmdKey} invokes an unrecognized or unavailable command (${evaluation.lockBin}), so screen locking cannot be confirmed`
         : `${daemonName} ${lockCmdKey} uses an unrecognized or unavailable command, so screen locking cannot be confirmed`;
-    case 'conditional_only':
+    case IDLE_EVALUATION_STATUS.CONDITIONAL_ONLY:
       return `${daemonName} screen lock is only configured behind conditional rules and cannot be confirmed as always active`;
-    case 'no_lock_listener':
+    case IDLE_EVALUATION_STATUS.NO_LOCK_LISTENER:
       return `${daemonName} is running, but no valid screen lock timeout listener is configured`;
   }
 }
@@ -188,11 +213,13 @@ export function formatIdleEvaluationResult({
     configPath,
     status: evaluation.status,
     ...('timeoutSeconds' in evaluation ? { timeoutSeconds: evaluation.timeoutSeconds } : {}),
-    ...(evaluation.status === 'unrecognized_lock_cmd' ? { lockBin: evaluation.lockBin } : {}),
+    ...(evaluation.status === IDLE_EVALUATION_STATUS.UNRECOGNIZED_LOCK_CMD
+      ? { lockBin: evaluation.lockBin }
+      : {}),
   };
 
   return buildBoundedCheckResult({
-    passed: evaluation.status === 'pass',
+    passed: evaluation.status === IDLE_EVALUATION_STATUS.PASS,
     method,
     rawData,
     message: formatEvaluationMessage({ daemonName, evaluation, lockCmdKey }),

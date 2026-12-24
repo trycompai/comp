@@ -1,10 +1,25 @@
+import type { ValueOf } from '../../shared/types';
+
+export const SHELL_OPERATOR = {
+  OR: '||',
+} as const;
+
+export type ShellOperator = ValueOf<typeof SHELL_OPERATOR>;
+
+const SHELL_QUOTE = {
+  SINGLE: "'",
+  DOUBLE: '"',
+} as const;
+
+type ShellQuote = ValueOf<typeof SHELL_QUOTE>;
+
 export interface TokenizeResult {
   tokens: string[];
   unclosedQuote: boolean;
 }
 
 export interface ShellSegment {
-  operator: '||' | null;
+  operator: ShellOperator | null;
   tokens: string[];
 }
 
@@ -15,6 +30,24 @@ export interface SplitSegmentsResult {
 
 const DOUBLE_QUOTE_ESCAPABLE = '"\\$`\n';
 const UNSUPPORTED_SHELL_CHARS = new Set(['|', ';', '\n', '\r', '`', '(', ')']);
+const STANDALONE_REDIRECTION = /^(?:\d+)?(?:>>?|<<?|&>>?|>&|<&)$/;
+const ATTACHED_REDIRECTION = /^(?:\d+)?(?:>>?|&>>?|>&|<&).+/;
+
+export function stripShellRedirections(tokens: string[]): string[] {
+  const cleaned: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (STANDALONE_REDIRECTION.test(token)) {
+      i++;
+      continue;
+    }
+
+    if (ATTACHED_REDIRECTION.test(token)) continue;
+
+    cleaned.push(token);
+  }
+  return cleaned;
+}
 
 function isCommandSubstitution({ ch, next }: { ch: string; next: string | undefined }): boolean {
   return ch === '`' || (ch === '$' && next === '(');
@@ -32,6 +65,7 @@ function isUnsupportedShellSyntax({
   if (UNSUPPORTED_SHELL_CHARS.has(ch) || isCommandSubstitution({ ch, next })) {
     return true;
   }
+
   const isRedirectionAmp = ch === '&' && (previous === '>' || previous === '<' || next === '>');
   return ch === '&' && !isRedirectionAmp;
 }
@@ -45,6 +79,7 @@ function parseSegment({
 }): ShellSegment | null {
   const { tokens, unclosedQuote } = tokenizeShellWords({ input: chunk, stripComments: false });
   if (unclosedQuote || tokens.length === 0) return null;
+
   return { operator, tokens };
 }
 
@@ -58,15 +93,15 @@ export function tokenizeShellWords({
   const tokens: string[] = [];
   let current = '';
   let inToken = false;
-  let quote: "'" | '"' | null = null;
+  let quote: ShellQuote | null = null;
   let cursor = 0;
 
   while (cursor < input.length) {
     const ch = input[cursor];
     const next = input[cursor + 1];
 
-    if (quote === "'") {
-      if (ch === "'") {
+    if (quote === SHELL_QUOTE.SINGLE) {
+      if (ch === SHELL_QUOTE.SINGLE) {
         quote = null;
       } else {
         current += ch;
@@ -75,17 +110,19 @@ export function tokenizeShellWords({
       continue;
     }
 
-    if (quote === '"') {
-      if (ch === '"') {
+    if (quote === SHELL_QUOTE.DOUBLE) {
+      if (ch === SHELL_QUOTE.DOUBLE) {
         quote = null;
         cursor++;
         continue;
       }
+
       if (ch === '\\' && next !== undefined && DOUBLE_QUOTE_ESCAPABLE.includes(next)) {
         if (next !== '\n') current += next;
         cursor += 2;
         continue;
       }
+
       current += ch;
       cursor++;
       continue;
@@ -102,7 +139,7 @@ export function tokenizeShellWords({
       continue;
     }
 
-    if (ch === "'" || ch === '"') {
+    if (ch === SHELL_QUOTE.SINGLE || ch === SHELL_QUOTE.DOUBLE) {
       quote = ch;
       inToken = true;
       cursor++;
@@ -139,7 +176,7 @@ export function splitConservativeShellCommand(command: string): SplitSegmentsRes
   const segments: ShellSegment[] = [];
   let pendingOp: ShellSegment['operator'] = null;
   let chunk = '';
-  let quote: "'" | '"' | null = null;
+  let quote: ShellQuote | null = null;
   let atWordStart = true;
   let cursor = 0;
 
@@ -147,24 +184,25 @@ export function splitConservativeShellCommand(command: string): SplitSegmentsRes
     const ch = command[cursor];
     const next = command[cursor + 1];
 
-    if (quote === "'") {
+    if (quote === SHELL_QUOTE.SINGLE) {
       chunk += ch;
-      if (ch === "'") quote = null;
+      if (ch === SHELL_QUOTE.SINGLE) quote = null;
       atWordStart = false;
       cursor++;
       continue;
     }
 
-    if (quote === '"') {
+    if (quote === SHELL_QUOTE.DOUBLE) {
       if (isCommandSubstitution({ ch, next })) {
         return { segments: [], unsupportedSyntax: true };
       }
+
       if (ch === '\\' && next !== undefined) {
         chunk += ch + next;
         cursor += 2;
       } else {
         chunk += ch;
-        if (ch === '"') quote = null;
+        if (ch === SHELL_QUOTE.DOUBLE) quote = null;
         cursor++;
       }
       atWordStart = false;
@@ -180,7 +218,7 @@ export function splitConservativeShellCommand(command: string): SplitSegmentsRes
       continue;
     }
 
-    if (ch === "'" || ch === '"') {
+    if (ch === SHELL_QUOTE.SINGLE || ch === SHELL_QUOTE.DOUBLE) {
       quote = ch;
       chunk += ch;
       atWordStart = false;
@@ -191,9 +229,10 @@ export function splitConservativeShellCommand(command: string): SplitSegmentsRes
     if (ch === '|' && next === '|') {
       const segment = parseSegment({ chunk, operator: pendingOp });
       if (!segment) return { segments: [], unsupportedSyntax: true };
+
       segments.push(segment);
       chunk = '';
-      pendingOp = '||';
+      pendingOp = SHELL_OPERATOR.OR;
       atWordStart = true;
       cursor += 2;
       continue;
@@ -216,6 +255,7 @@ export function splitConservativeShellCommand(command: string): SplitSegmentsRes
   if (chunk.trim()) {
     const finalSegment = parseSegment({ chunk, operator: pendingOp });
     if (!finalSegment) return { segments: [], unsupportedSyntax: true };
+
     segments.push(finalSegment);
     return { segments, unsupportedSyntax: false };
   }

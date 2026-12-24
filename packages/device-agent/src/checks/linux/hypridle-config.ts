@@ -1,3 +1,4 @@
+import type { ValueOf } from '../../shared/types';
 import type { IdleListener, ParsedIdleConfig } from './idle-evaluation';
 
 const MAX_EXPANDED_VALUE_LENGTH = 4096;
@@ -7,7 +8,27 @@ const DECIMAL_INTEGER = /^\d+$/;
 const SECTION_NAME = /^[A-Za-z0-9_-]+$/;
 const BLOCK_HEADER = /^([A-Za-z0-9_-]+)\s*\{(.*)$/;
 
-type SectionKind = 'general' | 'listener' | 'other';
+const HYPRIDLE_SECTION = {
+  GENERAL: 'general',
+  LISTENER: 'listener',
+  OTHER: 'other',
+} as const;
+
+type SectionKind = ValueOf<typeof HYPRIDLE_SECTION>;
+
+const NAMED_SECTIONS: Record<string, SectionKind> = {
+  [HYPRIDLE_SECTION.GENERAL]: HYPRIDLE_SECTION.GENERAL,
+  [HYPRIDLE_SECTION.LISTENER]: HYPRIDLE_SECTION.LISTENER,
+};
+
+const HYPRIDLE_KEY = {
+  SOURCE: 'source',
+  GENERAL_LOCK_CMD: 'general:lock_cmd',
+  LOCK_CMD: 'lock_cmd',
+  TIMEOUT: 'timeout',
+  ON_TIMEOUT: 'on-timeout',
+  CONDITION_CMD: 'condition_cmd',
+} as const;
 
 interface DraftListener {
   timeout?: number;
@@ -23,27 +44,18 @@ export interface HypridleParseState {
 }
 
 export function createHypridleParseState(): HypridleParseState {
-  return {
-    variables: new Map(),
-    listeners: [],
-    lockCmd: null,
-    hasConditionalLock: false,
-  };
+  return { variables: new Map(), listeners: [], lockCmd: null, hasConditionalLock: false };
 }
 
 function getSectionKind(name: string): SectionKind {
-  if (name === 'general') return 'general';
-  if (name === 'listener') return 'listener';
-  return 'other';
+  return NAMED_SECTIONS[name] ?? HYPRIDLE_SECTION.OTHER;
 }
 
 function parseAssignment(line: string): { key: string; rawValue: string } | null {
   const eqIdx = line.indexOf('=');
   if (eqIdx <= 0) return null;
-  return {
-    key: line.slice(0, eqIdx).trim(),
-    rawValue: line.slice(eqIdx + 1).trim(),
-  };
+
+  return { key: line.slice(0, eqIdx).trim(), rawValue: line.slice(eqIdx + 1).trim() };
 }
 
 // Hyprlang treats ## as an escaped literal #.
@@ -54,11 +66,13 @@ function stripHyprlangComment(line: string): string {
       result += line[i];
       continue;
     }
+
     if (line[i + 1] === '#') {
       result += '#';
       i++;
       continue;
     }
+
     break;
   }
   return result.trim();
@@ -71,15 +85,14 @@ function expandVariables({
   value: string;
   variables: Map<string, string>;
 }): string {
-  if (variables.size === 0 || !value.includes('$')) {
-    return value;
-  }
+  if (variables.size === 0 || !value.includes('$')) return value;
 
   const sortedNames = [...variables.keys()].sort((a, b) => b.length - a.length);
   let expanded = value;
   for (const name of sortedNames) {
     const replacement = variables.get(name);
     if (replacement === undefined || !expanded.includes(name)) continue;
+
     expanded = expanded.replaceAll(name, replacement);
     if (expanded.length > MAX_EXPANDED_VALUE_LENGTH) {
       return expanded.slice(0, MAX_EXPANDED_VALUE_LENGTH);
@@ -91,7 +104,9 @@ function expandVariables({
 function updateConditionalDepth({ line, depth }: { line: string; depth: number }): number | null {
   const match = HYPRLANG_DIRECTIVE.exec(line);
   if (!match) return null;
+
   if (match[1].toLowerCase() === 'if') return depth + 1;
+
   return Math.max(0, depth - 1);
 }
 
@@ -109,20 +124,21 @@ function applyRootAssignment({
   onSource?: (pattern: string) => void;
 }): void {
   if (conditionalDepth > 0) {
-    if (key === 'general:lock_cmd') state.hasConditionalLock = true;
+    if (key === HYPRIDLE_KEY.GENERAL_LOCK_CMD) state.hasConditionalLock = true;
     return;
   }
-  if (key === 'source' && value) {
+
+  if (key === HYPRIDLE_KEY.SOURCE && value) {
     onSource?.(value);
     return;
   }
+
   if (VARIABLE_NAME.test(key)) {
     state.variables.set(key, value);
     return;
   }
-  if (key === 'general:lock_cmd') {
-    state.lockCmd = value;
-  }
+
+  if (key === HYPRIDLE_KEY.GENERAL_LOCK_CMD) state.lockCmd = value;
 }
 
 function applyListenerAssignment({
@@ -134,16 +150,18 @@ function applyListenerAssignment({
   key: string;
   value: string;
 }): void {
-  if (key === 'timeout') {
+  if (key === HYPRIDLE_KEY.TIMEOUT) {
     const parsed = DECIMAL_INTEGER.test(value) ? Number(value) : NaN;
     if (Number.isSafeInteger(parsed)) listener.timeout = parsed;
     return;
   }
-  if (key === 'on-timeout') {
+
+  if (key === HYPRIDLE_KEY.ON_TIMEOUT) {
     listener.onTimeout = value;
     return;
   }
-  if (key === 'condition_cmd' && value.trim()) {
+
+  if (key === HYPRIDLE_KEY.CONDITION_CMD && value.trim()) {
     listener.conditional = true;
   }
 }
@@ -156,6 +174,7 @@ function finalizeListener({
   state: HypridleParseState;
 }): void {
   if (!listener || listener.timeout === undefined || !listener.onTimeout) return;
+
   state.listeners.push({
     timeout: listener.timeout,
     onTimeout: listener.onTimeout,
@@ -179,14 +198,14 @@ export function parseHypridleContent({
 
   const enterSection = (kind: SectionKind) => {
     sectionStack.push(kind);
-    if (kind === 'listener' && sectionStack.length === 1) {
+    if (kind === HYPRIDLE_SECTION.LISTENER && sectionStack.length === 1) {
       currentListener = { conditional: conditionalDepth > 0 };
     }
   };
 
   const exitSection = () => {
     const popped = sectionStack.pop();
-    if (popped === 'listener' && sectionStack.length === 0) {
+    if (popped === HYPRIDLE_SECTION.LISTENER && sectionStack.length === 0) {
       finalizeListener({ listener: currentListener, state });
       currentListener = null;
     }
@@ -199,26 +218,20 @@ export function parseHypridleContent({
     const value = expandVariables({ value: assignment.rawValue, variables: state.variables });
 
     if (sectionStack.length === 0) {
-      applyRootAssignment({
-        key: assignment.key,
-        value,
-        conditionalDepth,
-        state,
-        onSource,
-      });
+      applyRootAssignment({ key: assignment.key, value, conditionalDepth, state, onSource });
       return;
     }
 
     if (sectionStack.length !== 1) return;
-    const section = sectionStack[0];
 
-    if (section === 'general' && assignment.key === 'lock_cmd') {
+    const section = sectionStack[0];
+    if (section === HYPRIDLE_SECTION.GENERAL && assignment.key === HYPRIDLE_KEY.LOCK_CMD) {
       if (conditionalDepth > 0) state.hasConditionalLock = true;
       else state.lockCmd = value;
       return;
     }
 
-    if (section === 'listener' && currentListener) {
+    if (section === HYPRIDLE_SECTION.LISTENER && currentListener) {
       applyListenerAssignment({ listener: currentListener, key: assignment.key, value });
     }
   };
