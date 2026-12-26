@@ -1,6 +1,7 @@
 import {
   DEFAULT_INCLUSION_JUSTIFICATION,
   INCLUSION_JUSTIFICATIONS,
+  SOA_RAG_MODEL,
   getInclusionJustification,
 } from './constants';
 
@@ -71,5 +72,11 @@ describe('getInclusionJustification', () => {
     expect(getInclusionJustification(null)).toBeNull();
     expect(getInclusionJustification(undefined)).toBeNull();
     expect(getInclusionJustification('')).toBeNull();
+  });
+});
+
+describe('SOA_RAG_MODEL', () => {
+  it('uses gpt-5.6-terra, not gpt-5-mini (shut down Dec 11, 2026)', () => {
+    expect(SOA_RAG_MODEL).toBe('gpt-5.6-terra');
   });
 });
