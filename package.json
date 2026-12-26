@@ -115,7 +115,7 @@
     "systeminformation": "^5.33.16",
     "tmp": "^0.2.7",
     "unzipper": "^0.12.5",
-    "dompurify": "^3.4.12",
+    "dompurify": "3.5.0",
     "ip-address": "^10.7.4",
     "mysql2": "3.25.0",
     "postcss": "^8.5.11",
