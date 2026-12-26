@@ -19,6 +19,12 @@ export const policySchedule = schedules.task({
     const candidatePolicies = await db.policy.findMany({
       where: {
         status: 'published',
+        // A policy with a revision pending approval stays `published` while
+        // the approver reviews it (see submitForApproval, #3565). Skip those
+        // here so the periodic-review flag doesn't demote them out of the
+        // published counts; accepting the pending version advances the review
+        // date anyway.
+        pendingVersionId: null,
         reviewDate: {
           not: null,
         },
