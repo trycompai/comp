@@ -79,6 +79,8 @@ bunx trigger.dev@latest deploy
 
 Integration checks only reach public addresses. If a check must reach a host on your private network (for example a firewall at `192.168.1.1`), set `INTEGRATION_ALLOWED_PRIVATE_NETWORKS` (comma-separated CIDRs, such as `192.168.1.0/24`) on the API and on the Trigger.dev workers.
 
+The internal API routes are off when `INTERNAL_API_TOKEN` is unset on the API. To use them, set the variable and send the same value in the `x-internal-token` header.
+
 View logs to debug missing env vars:
 
 ```bash
