@@ -115,7 +115,7 @@
     "systeminformation": "^5.33.16",
     "tmp": "^0.2.7",
     "unzipper": "^0.12.5",
-    "dompurify": "^3.4.12",
+    "dompurify": "3.5.0",
     "ip-address": "^10.7.4",
     "mysql2": "3.25.0",
     "postcss": "^8.5.11",
@@ -124,7 +124,7 @@
     "prismjs": "^1.30.0",
     "prosemirror-view": "1.42.3",
     "qs": "^6.15.3",
-    "effect": "^3.20.0",
+    "effect": "3.22.1",
     "es-toolkit": "1.53.1",
     "proxy-addr": "^2.0.8",
     "adm-zip": "^0.6.1",
@@ -180,7 +180,7 @@
     "@tiptap/react": "3.30.5",
     "@tiptap/starter-kit": "3.30.5",
     "@tiptap/suggestion": "3.30.5",
-    "node-forge": "1.4.4",
+    "node-forge": "1.5.0",
     "domutils": "4.1.0"
   }
 }

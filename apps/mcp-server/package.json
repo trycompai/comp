@@ -32,7 +32,7 @@
     "hono": ">=4.12.25",
     "fast-uri": ">=3.1.2",
     "cross-spawn": "^7.1.0",
-    "node-forge": "1.4.4"
+    "node-forge": "1.5.0"
   },
   "devDependencies": {
     "@anthropic-ai/mcpb": "^1.2.0",

@@ -7,7 +7,7 @@ description: "Complete environment variable reference for Docker self-hosting"
 
 | Column | Description |
 |--------|-------------|
-| **Service** | Which service(s) use this variable: `migrator`, `seeder`, `app`, `portal` |
+| **Service** | Which service(s) use this variable: `migrator`, `seeder`, `app`, `portal`, or `api` if you run the API |
 | **Phase** | `build` = Docker build arg, `runtime` = loaded from env file at startup |
 | **Required** | `required-minimal` = needed for basic deployment, `conditional` = needed for specific features, `optional` = safe to omit |
 
@@ -126,6 +126,12 @@ AWS S3 variables are required for file upload features (attachments, logos, ques
 |------|-----------|-------|----------|-------|
 | `FLEET_URL` | app | runtime | conditional | Fleet MDM server URL |
 | `FLEET_TOKEN` | app | runtime | conditional | Fleet API token |
+
+### Internal API Routes
+
+| Name | Service(s) | Phase | Required | Notes |
+|------|-----------|-------|----------|-------|
+| `INTERNAL_API_TOKEN` | api | runtime | conditional | Token for the internal API routes. Callers send it in the `x-internal-token` header. The internal routes are off when it is unset. Generate: `openssl rand -base64 32` |
 
 ### Miscellaneous
 
