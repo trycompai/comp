@@ -522,6 +522,24 @@
     "updatedAt": "2026-04-23 14:43:10.746"
   },
   {
+    "id": "frk_rq_681ecf0f0000000000000602",
+    "frameworkId": "frk_681ecc34e85064efdbb76993",
+    "name": "6.2 Planning",
+    "description": "Information security objectives and planning to achieve them",
+    "identifier": "6.2",
+    "createdAt": "2025-05-14 19:20:44.920",
+    "updatedAt": "2026-04-20 15:04:29.581"
+  },
+  {
+    "id": "frk_rq_681ecf0f0000000000000603",
+    "frameworkId": "frk_681ecc34e85064efdbb76993",
+    "name": "6.3 Planning",
+    "description": "Planning of changes to the information security management system",
+    "identifier": "6.3",
+    "createdAt": "2025-05-14 19:20:44.920",
+    "updatedAt": "2026-04-20 15:04:29.581"
+  },
+  {
     "id": "frk_rq_681ecea78867657c2a877498",
     "frameworkId": "frk_681ecc34e85064efdbb76993",
     "name": "4.4 Context of the Organization",
