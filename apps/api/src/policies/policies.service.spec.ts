@@ -22,6 +22,13 @@ jest.mock('@db', () => ({
     member: {
       findMany: jest.fn(),
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
+    },
+    user: {
+      findUnique: jest.fn(),
+    },
+    organization: {
+      findUnique: jest.fn(),
     },
     auditLog: {
       createMany: jest.fn(),
@@ -93,7 +100,13 @@ const { db } = require('@db') as {
       create: jest.Mock;
       update: jest.Mock;
     };
-    member: { findMany: jest.Mock; findFirst: jest.Mock };
+    member: {
+      findMany: jest.Mock;
+      findFirst: jest.Mock;
+      findUnique: jest.Mock;
+    };
+    user: { findUnique: jest.Mock };
+    organization: { findUnique: jest.Mock };
     auditLog: { createMany: jest.Mock };
     $transaction: jest.Mock;
     $executeRaw: jest.Mock;
@@ -1016,6 +1029,111 @@ describe('PoliciesService', () => {
         where: { id: 'pol_1' },
         data: { approverId: null },
       });
+    });
+  });
+
+  describe('submitForApproval', () => {
+    const orgId = 'org_abc';
+    const policyId = 'pol_1';
+    const versionId = 'ver_2';
+    const approverId = 'mem_approver';
+
+    beforeEach(() => {
+      db.member.findUnique.mockResolvedValue({
+        id: approverId,
+        organizationId: orgId,
+        userId: 'usr_approver',
+        deactivated: false,
+      });
+      db.user.findUnique.mockResolvedValue({ role: 'owner' });
+      db.organization.findUnique.mockResolvedValue({ isInternal: false });
+    });
+
+    it('keeps a published policy published when a new version is submitted', async () => {
+      // #3565: submitting a revision must not demote the policy out of the
+      // published counts while the previous version is still live.
+      db.policy.findUnique.mockResolvedValue({
+        id: policyId,
+        organizationId: orgId,
+        status: 'published',
+        currentVersionId: 'ver_1',
+        pendingVersionId: null,
+      });
+      db.policyVersion.findUnique.mockResolvedValue({
+        id: versionId,
+        policyId,
+        version: 2,
+      });
+      db.policy.update.mockResolvedValue({});
+
+      const result = await service.submitForApproval(
+        policyId,
+        versionId,
+        orgId,
+        { approverId },
+      );
+
+      expect(result).toEqual({ versionId, version: 2 });
+      expect(db.policy.update).toHaveBeenCalledWith({
+        where: { id: policyId },
+        data: {
+          pendingVersionId: versionId,
+          status: 'published',
+          approverId,
+        },
+      });
+    });
+
+    it('moves a never-published draft policy to needs_review on submit', async () => {
+      db.policy.findUnique.mockResolvedValue({
+        id: policyId,
+        organizationId: orgId,
+        status: 'draft',
+        currentVersionId: 'ver_1',
+        pendingVersionId: null,
+      });
+      db.policyVersion.findUnique.mockResolvedValue({
+        id: versionId,
+        policyId,
+        version: 2,
+      });
+      db.policy.update.mockResolvedValue({});
+
+      await service.submitForApproval(policyId, versionId, orgId, {
+        approverId,
+      });
+
+      expect(db.policy.update).toHaveBeenCalledWith({
+        where: { id: policyId },
+        data: {
+          pendingVersionId: versionId,
+          status: 'needs_review',
+          approverId,
+        },
+      });
+    });
+
+    it('rejects submitting the currently published version for approval', async () => {
+      db.policy.findUnique.mockResolvedValue({
+        id: policyId,
+        organizationId: orgId,
+        status: 'published',
+        currentVersionId: versionId,
+        pendingVersionId: null,
+      });
+      db.policyVersion.findUnique.mockResolvedValue({
+        id: versionId,
+        policyId,
+        version: 1,
+      });
+
+      await expect(
+        service.submitForApproval(policyId, versionId, orgId, {
+          approverId,
+        }),
+      ).rejects.toThrow(/cannot submit the currently published version/i);
+
+      expect(db.policy.update).not.toHaveBeenCalled();
     });
   });
 

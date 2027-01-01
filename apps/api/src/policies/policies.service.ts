@@ -1376,11 +1376,24 @@ export class PoliciesService {
       );
     }
 
+    // The status describes the LIVE version, not the newest one in flight.
+    // Submitting a revision of an already-published policy must keep it
+    // `published` — otherwise it drops out of every published count and
+    // aggregate even though the previous version is still live and
+    // acknowledged (#3565). The pending review is tracked orthogonally via
+    // pendingVersionId/approverId, which is what the UI derives its
+    // "pending approval" indicators from. Drafts (never published) still
+    // move to `needs_review`.
+    const statusOnSubmit =
+      policy.status === PolicyStatus.published
+        ? PolicyStatus.published
+        : PolicyStatus.needs_review;
+
     await db.policy.update({
       where: { id: policyId },
       data: {
         pendingVersionId: versionId,
-        status: PolicyStatus.needs_review,
+        status: statusOnSubmit,
         approverId: dto.approverId,
       },
     });
