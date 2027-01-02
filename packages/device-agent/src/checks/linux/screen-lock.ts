@@ -1,13 +1,18 @@
 import { execSync } from 'node:child_process';
 import type { CheckResult } from '../../shared/types';
 import type { ComplianceCheck } from '../types';
+import { checkHyprlandScreenLock, isHyprlandSession } from './hyprland-screen-lock';
+import { LINUX_MAX_IDLE_SECONDS } from './idle-evaluation';
 
-const MAX_IDLE_TIME_SECONDS = 900; // 15 minutes
+const MAX_IDLE_TIME_SECONDS = LINUX_MAX_IDLE_SECONDS;
 
 /**
  * Checks if screen lock is enabled and set to 15 minutes or less on Linux.
  *
  * Detection methods:
+ *  0. Hyprland / Omarchy: live `omarchy-shell idle status`, running `hypridle`,
+ *     or running `swayidle` (checked before GNOME so installed GNOME schemas do
+ *     not produce false passes on Hyprland sessions)
  *  1. GNOME: gsettings for org.gnome.desktop.session idle-delay and
  *     org.gnome.desktop.screensaver lock-enabled
  *  2. KDE: kreadconfig5 for the screen locker timeout
@@ -19,7 +24,12 @@ export class LinuxScreenLockCheck implements ComplianceCheck {
   displayName = 'Screen Lock (15 min or less)';
 
   async run(): Promise<CheckResult> {
+    const hyprlandSession = isHyprlandSession();
     try {
+      if (hyprlandSession) {
+        return checkHyprlandScreenLock();
+      }
+
       // Try GNOME first (most common desktop environment)
       const gnomeResult = this.checkGnome();
       if (gnomeResult !== null) {
@@ -60,7 +70,7 @@ export class LinuxScreenLockCheck implements ComplianceCheck {
         checkType: this.checkType,
         passed: false,
         details: {
-          method: 'gsettings',
+          method: hyprlandSession ? 'hyprland' : 'gsettings',
           raw: error instanceof Error ? error.message : String(error),
           message: 'Unable to determine screen lock settings',
         },

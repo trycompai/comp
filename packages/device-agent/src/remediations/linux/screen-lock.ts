@@ -1,36 +1,77 @@
 import { execSync } from 'node:child_process';
-import type { RemediationInfo, RemediationResult } from '../../shared/types';
-import { getInstructions } from '../instructions';
+import { isHyprlandSession } from '../../checks/linux/hyprland-screen-lock';
+import { LINUX_MAX_IDLE_SECONDS } from '../../checks/linux/idle-evaluation';
+import {
+  isOmarchyInstalled,
+  readOmarchyIdleStatus,
+  readOmarchyLockStatus,
+} from '../../checks/linux/omarchy-idle';
+import type { RemediationInfo, RemediationResult, RemediationType } from '../../shared/types';
+import {
+  getInstructions,
+  HYPRLAND_SCREEN_LOCK_INSTRUCTIONS,
+  OMARCHY_MANUAL_SCREEN_LOCK_INSTRUCTIONS,
+  OMARCHY_SCREEN_LOCK_INSTRUCTIONS,
+} from '../instructions';
 import type { ComplianceRemediation } from '../types';
+import { remediateOmarchyIdle } from './omarchy-screen-lock';
 
-const TARGET_IDLE_TIME_SECONDS = 900; // 15 minutes
-
-/**
- * Linux screen lock remediation.
- * Auto-fixes without admin privileges by setting GNOME gsettings:
- *  - idle-delay to 15 minutes
- *  - lock-enabled to true
- *  - lock-delay to 0 (immediate)
- */
 export class LinuxScreenLockRemediation implements ComplianceRemediation {
   checkType = 'screen_lock' as const;
 
   getInfo(): RemediationInfo {
-    const { description, steps } = getInstructions('linux', 'screen_lock');
+    if (!isHyprlandSession()) {
+      const { description, steps } = getInstructions('linux', 'screen_lock');
+      return {
+        checkType: this.checkType,
+        available: true,
+        type: 'auto_fix',
+        requiresAdmin: false,
+        description,
+        instructions: steps,
+      };
+    }
+
+    const idleStatus = readOmarchyIdleStatus();
+    const lockStatus = idleStatus ? readOmarchyLockStatus() : null;
+    const canAutoFixOmarchy = Boolean(idleStatus && lockStatus?.passwordPam);
+
+    const type: RemediationType = canAutoFixOmarchy ? 'auto_fix' : 'guide_only';
+    const instructionSet = canAutoFixOmarchy
+      ? OMARCHY_SCREEN_LOCK_INSTRUCTIONS
+      : isOmarchyInstalled()
+        ? OMARCHY_MANUAL_SCREEN_LOCK_INSTRUCTIONS
+        : HYPRLAND_SCREEN_LOCK_INSTRUCTIONS;
+
     return {
       checkType: this.checkType,
       available: true,
-      type: 'auto_fix',
+      type,
       requiresAdmin: false,
-      description,
-      instructions: steps,
+      description: instructionSet.description,
+      instructions: instructionSet.steps,
     };
   }
 
   async remediate(): Promise<RemediationResult> {
+    if (isHyprlandSession()) {
+      const idleStatus = readOmarchyIdleStatus();
+      if (idleStatus) {
+        return remediateOmarchyIdle({ initialIdleStatus: idleStatus });
+      }
+
+      return {
+        checkType: this.checkType,
+        success: false,
+        message: isOmarchyInstalled()
+          ? 'Omarchy idle service is not running. Start Omarchy shell or configure hypridle manually.'
+          : 'Auto-fix is not available for vanilla Hyprland. Please configure hypridle or swayidle manually following the guide.',
+      };
+    }
+
     try {
       // Set idle delay to 15 minutes
-      execSync(`gsettings set org.gnome.desktop.session idle-delay ${TARGET_IDLE_TIME_SECONDS}`, {
+      execSync(`gsettings set org.gnome.desktop.session idle-delay ${LINUX_MAX_IDLE_SECONDS}`, {
         encoding: 'utf-8',
         timeout: 10000,
       });
@@ -50,7 +91,7 @@ export class LinuxScreenLockRemediation implements ComplianceRemediation {
       return {
         checkType: this.checkType,
         success: true,
-        message: `Screen lock configured: ${TARGET_IDLE_TIME_SECONDS / 60}-minute timeout with immediate lock`,
+        message: `Screen lock configured: ${LINUX_MAX_IDLE_SECONDS / 60}-minute timeout with immediate lock`,
       };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -61,7 +102,7 @@ export class LinuxScreenLockRemediation implements ComplianceRemediation {
           checkType: this.checkType,
           success: false,
           message:
-            'Auto-fix is only available for GNOME desktop. Please configure screen lock manually in your desktop settings.',
+            'Auto-fix is only available for GNOME and Omarchy desktops. Please configure screen lock manually in your desktop settings.',
         };
       }
 

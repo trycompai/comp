@@ -1,3 +1,5 @@
+export type ValueOf<T> = T[keyof T];
+
 export type DevicePlatform = 'macos' | 'windows' | 'linux';
 
 export type DeviceCheckType = 'disk_encryption' | 'antivirus' | 'password_policy' | 'screen_lock';
