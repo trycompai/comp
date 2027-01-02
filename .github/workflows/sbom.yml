@@ -49,7 +49,7 @@ jobs:
         # Pinned to a full commit SHA (not the mutable @v0 tag): this action
         # runs with contents:write, so a retag/compromise must not be able to
         # swap in altered code. Bump the SHA + comment together to upgrade.
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           file: bun.lock
           format: spdx-json
