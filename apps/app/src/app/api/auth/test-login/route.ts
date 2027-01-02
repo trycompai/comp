@@ -1,9 +1,46 @@
-import { auth } from '@/utils/auth';
+import { createHmac, randomBytes } from 'node:crypto';
 import { db, Departments } from '@db/server';
 import { NextRequest, NextResponse } from 'next/server';
 
 // Force dynamic rendering for this route
 export const dynamic = 'force-dynamic';
+
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = 30_000;
+
+interface TestLoginBody {
+  email?: unknown;
+  name?: unknown;
+  skipOrg?: unknown;
+  hasAccess?: unknown;
+}
+
+function getSessionCookieName(): string {
+  const baseUrl = process.env.BASE_URL || '';
+  if (baseUrl.includes('staging.trycomp.ai')) {
+    return 'staging.session_token';
+  }
+  if (baseUrl.includes('trycomp.ai')) {
+    return 'better-auth.session_token';
+  }
+  return 'local.session_token';
+}
+
+function signSessionToken(token: string): string {
+  const secret = process.env.SECRET_KEY || process.env.AUTH_SECRET;
+  if (!secret) {
+    return token;
+  }
+  const signature = createHmac('sha256', secret).update(token).digest('base64');
+  return `${token}.${signature}`;
+}
+
+function parseEmail(rawEmail: unknown): string {
+  if (typeof rawEmail === 'string' && rawEmail.trim().length > 0) {
+    return rawEmail.trim().toLowerCase();
+  }
+  return `test-${Date.now()}-${randomBytes(4).toString('hex')}@example.com`;
+}
 
 // This endpoint is ONLY for E2E tests - never enable in production!
 export async function POST(request: NextRequest) {
@@ -17,27 +54,39 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   }
 
-  // Add a timeout wrapper
-  const timeoutPromise = new Promise((_, reject) => {
-    setTimeout(() => reject(new Error('Operation timed out after 30 seconds')), 30000);
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(
+      () => reject(new Error('Operation timed out after 30 seconds')),
+      REQUEST_TIMEOUT_MS,
+    );
   });
 
   try {
-    const result = await Promise.race([handleLogin(request), timeoutPromise]);
-    return result as NextResponse;
+    return await Promise.race([handleLogin(request), timeoutPromise]);
   } catch (error) {
     console.error('[TEST-LOGIN] Error in POST handler:', error);
     return NextResponse.json(
-      { error: 'Failed to create test session', details: error },
+      {
+        error: 'Failed to create test session',
+        details: error instanceof Error ? error.message : String(error),
+      },
       { status: 500 },
     );
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
   }
 }
 
-async function handleLogin(request: NextRequest) {
-  let body;
+async function handleLogin(request: NextRequest): Promise<NextResponse> {
+  let body: TestLoginBody = {};
   try {
-    body = await request.json();
+    const parsed: unknown = await request.json();
+    if (parsed !== null && typeof parsed === 'object') {
+      body = parsed as TestLoginBody;
+    }
   } catch (err) {
     console.error('[TEST-LOGIN] Failed to parse request body:', err);
     return NextResponse.json(
@@ -46,235 +95,72 @@ async function handleLogin(request: NextRequest) {
     );
   }
 
-  const { email, name, hasAccess } = body;
-  const testPassword = 'Test123456!';
+  const email = parseEmail(body.email);
+  const name =
+    typeof body.name === 'string' && body.name.trim().length > 0
+      ? body.name.trim()
+      : `Test User ${Date.now()}`;
+  const skipOrg = body.skipOrg === true;
+  const hasAccess = body.hasAccess === true;
 
-  // For E2E tests, always start with a clean user state
-  // Delete existing user if present to avoid password/state issues
-  let existingUser;
-  try {
-    existingUser = await db.user.findUnique({
-      where: { email },
-    });
-  } catch (err) {
-    console.error('[TEST-LOGIN] Error looking up existing user:', err);
-    return NextResponse.json(
-      { error: 'Failed to check for existing user', details: String(err) },
-      { status: 500 },
-    );
-  }
+  const sessionToken = randomBytes(32).toString('hex');
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
-  if (existingUser) {
-    try {
-      await db.user.delete({ where: { email } });
-    } catch (err) {
-      console.error('[TEST-LOGIN] Error deleting existing user:', err);
-      return NextResponse.json(
-        { error: 'Failed to delete existing user', details: String(err) },
-        { status: 500 },
-      );
-    }
-  }
+  const { user, org, session } = await db.$transaction(async (tx) => {
+    // Always start with a clean user state for E2E tests
+    await tx.user.deleteMany({ where: { email } });
 
-  // Create the user using Better Auth's signUpEmail method
-  let signUpResponse;
-  try {
-    signUpResponse = await auth.api.signUpEmail({
-      body: {
+    const createdUser = await tx.user.create({
+      data: {
         email,
-        password: testPassword,
-        name: name || `Test User ${Date.now()}`,
+        name,
+        emailVerified: true,
       },
-      headers: request.headers, // Pass the request headers
-      asResponse: true,
     });
-  } catch (err) {
-    console.error('[TEST-LOGIN] Error during signUpEmail:', err);
-    return NextResponse.json(
-      { error: 'Failed to sign up (exception)', details: String(err) },
-      { status: 500 },
-    );
-  }
 
-  if (!signUpResponse.ok) {
-    let errorData;
-    try {
-      errorData = await signUpResponse.json();
-    } catch (err) {
-      errorData = { parseError: String(err) };
-    }
-    console.error('[TEST-LOGIN] Sign up failed:', errorData);
-    return NextResponse.json({ error: 'Failed to sign up', details: errorData }, { status: 400 });
-  }
-
-  // Mark the user as verified (for test purposes)
-  try {
-    await db.user.update({
-      where: { email },
-      data: { emailVerified: true },
-    });
-  } catch (err) {
-    console.error('[TEST-LOGIN] Error marking user as verified:', err);
-    return NextResponse.json(
-      { error: 'Failed to mark user as verified', details: String(err) },
-      { status: 500 },
-    );
-  }
-
-  // Get the user we just created
-  let user;
-  try {
-    user = await db.user.findUnique({
-      where: { email },
-    });
-    if (!user) {
-      return NextResponse.json({ error: 'User not found after creation' }, { status: 400 });
-    }
-  } catch (err) {
-    console.error('[TEST-LOGIN] Error fetching user after creation:', err);
-    return NextResponse.json(
-      { error: 'Failed to fetch user after creation', details: String(err) },
-      { status: 500 },
-    );
-  }
-
-  // Try signing in with a small delay to ensure user is fully committed
-  try {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  } catch (err) {
-    console.error('[TEST-LOGIN] Error during delay:', err);
-  }
-
-  let responseData: any;
-  let signInResponse;
-  try {
-    signInResponse = await auth.api.signInEmail({
-      body: {
-        email,
-        password: testPassword,
-      },
-      headers: request.headers,
-      asResponse: true,
-    });
-  } catch (err) {
-    console.error('[TEST-LOGIN] Error during signInEmail:', err);
-    return NextResponse.json(
-      { error: 'Failed to sign in (exception)', details: String(err) },
-      { status: 500 },
-    );
-  }
-
-  if (!signInResponse.ok) {
-    let errorData;
-    try {
-      errorData = await signInResponse.json();
-    } catch (e) {
-      try {
-        errorData = await signInResponse.text();
-      } catch (err) {
-        errorData = { parseError: String(err) };
-      }
-    }
-    console.error('[TEST-LOGIN] Sign in failed with error:', errorData);
-
-    // Try alternative approach - create session directly
-  } else {
-    // Get the response data from successful sign-in
-    try {
-      responseData = await signInResponse.json();
-    } catch (err) {
-      console.error('[TEST-LOGIN] Error parsing sign in response JSON:', err);
-      return NextResponse.json(
-        { error: 'Failed to parse sign in response', details: String(err) },
-        { status: 500 },
-      );
-    }
-  }
-
-  // Create an organization for the user if skipOrg is not true
-  let org = null;
-  if (!body.skipOrg) {
-    try {
-      org = await db.organization.create({
-        data: {
-          name: `Test Org ${Date.now()}`,
-          hasAccess: hasAccess || false, // Allow setting hasAccess for tests
-          members: {
-            create: {
-              userId: responseData.user.id,
-              role: 'owner',
-              department: Departments.it,
-              isActive: true,
-              fleetDmLabelId: 0,
+    const createdOrg = skipOrg
+      ? null
+      : await tx.organization.create({
+          data: {
+            name: `Test Org ${Date.now()}`,
+            hasAccess,
+            members: {
+              create: {
+                userId: createdUser.id,
+                role: 'owner',
+                department: Departments.it,
+                isActive: true,
+                fleetDmLabelId: 0,
+              },
             },
           },
-        },
-      });
-    } catch (err) {
-      console.error('[TEST-LOGIN] Error creating organization:', err);
-      return NextResponse.json(
-        { error: 'Failed to create organization', details: String(err) },
-        { status: 500 },
-      );
-    }
-
-    // Set this as the active organization for the session (non-blocking)
-    try {
-      const setActiveOrgResponse = await auth.api.setActiveOrganization({
-        headers: request.headers,
-        body: {
-          organizationId: org.id,
-        },
-        asResponse: true,
-      });
-
-      if (!setActiveOrgResponse.ok) {
-        // Try again with a small delay
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        await auth.api.setActiveOrganization({
-          headers: request.headers,
-          body: {
-            organizationId: org.id,
-          },
         });
-      }
-    } catch (err) {
-      console.error(
-        '[TEST-LOGIN] Warning: Failed to set active organization (continuing anyway):',
-        err,
-      );
-      // Don't fail the entire request - user can still authenticate
-      // The middleware will handle setting active org if needed
-    }
-  }
 
-  // Create a new response with the data
-  let response;
-  try {
-    response = NextResponse.json({
-      success: true,
-      user: responseData.user,
-      session: responseData.session,
-      organizationId: body.skipOrg ? null : org?.id,
+    const createdSession = await tx.session.create({
+      data: {
+        userId: createdUser.id,
+        token: sessionToken,
+        expiresAt,
+        activeOrganizationId: createdOrg?.id ?? null,
+      },
     });
-  } catch (err) {
-    console.error('[TEST-LOGIN] Error creating response object:', err);
-    return NextResponse.json(
-      { error: 'Failed to create response', details: String(err) },
-      { status: 500 },
-    );
-  }
 
-  // Copy all cookies from Better Auth's response to our response
-  try {
-    const cookies = signInResponse.headers.getSetCookie();
-    cookies.forEach((cookie: string) => {
-      response.headers.append('Set-Cookie', cookie);
-    });
-  } catch (err) {
-    console.error('[TEST-LOGIN] Error copying cookies:', err);
-    // Still return the response, but log the error
-  }
+    return { user: createdUser, org: createdOrg, session: createdSession };
+  });
+
+  const response = NextResponse.json({
+    success: true,
+    user,
+    session,
+    organizationId: org?.id ?? null,
+  });
+
+  response.cookies.set(getSessionCookieName(), signSessionToken(sessionToken), {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    expires: expiresAt,
+  });
 
   return response;
 }
