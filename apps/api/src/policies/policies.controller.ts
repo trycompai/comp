@@ -62,6 +62,7 @@ import { AISuggestPolicyRequestDto } from './dto/ai-suggest-policy.dto';
 import { AddPolicyControlsDto } from './dto/policy-controls.dto';
 import {
   findOwnedControlIds,
+  mergeLinkedControls,
   unlinkForeignPolicyFromOwnControl,
 } from './policy-control-links';
 import {
@@ -306,6 +307,13 @@ export class PoliciesController {
             where: { archivedAt: null, organizationId },
             select: controlSelect,
           },
+          frameworkControlLinks: {
+            where: {
+              frameworkInstance: { organizationId },
+              control: { archivedAt: null, organizationId },
+            },
+            select: { control: { select: controlSelect } },
+          },
         },
       }),
       db.control.findMany({
@@ -348,7 +356,7 @@ export class PoliciesController {
       });
 
     return {
-      mappedControls: transform(policy?.controls ?? []),
+      mappedControls: transform(mergeLinkedControls(policy ?? {})),
       allControls: transform(allControls),
       authType: authContext.authType,
       ...(authContext.userId && {
@@ -372,30 +380,38 @@ export class PoliciesController {
     @OrganizationId() organizationId: string,
     @AuthContext() authContext: AuthContextType,
   ) {
+    const controlSelect = {
+      id: true,
+      name: true,
+      tasks: {
+        where: { archivedAt: null, organizationId },
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          frequency: true,
+          department: true,
+          automationStatus: true,
+          assigneeId: true,
+        },
+        orderBy: { title: 'asc' },
+      },
+    } as const;
+
     const policy = await db.policy.findFirst({
       where: { id, organizationId, archivedAt: null },
       select: {
         id: true,
         controls: {
           where: { archivedAt: null, organizationId },
-          select: {
-            id: true,
-            name: true,
-            tasks: {
-              where: { archivedAt: null, organizationId },
-              select: {
-                id: true,
-                title: true,
-                status: true,
-                frequency: true,
-                department: true,
-                automationStatus: true,
-                assigneeId: true,
-              },
-              orderBy: { title: 'asc' },
-            },
+          select: controlSelect,
+        },
+        frameworkControlLinks: {
+          where: {
+            frameworkInstance: { organizationId },
+            control: { archivedAt: null, organizationId },
           },
-          orderBy: { name: 'asc' },
+          select: { control: { select: controlSelect } },
         },
       },
     });
@@ -404,10 +420,12 @@ export class PoliciesController {
       throw new NotFoundException('Policy not found');
     }
 
-    const data = policy.controls.map((control) => ({
-      control: { id: control.id, name: control.name },
-      tasks: control.tasks,
-    }));
+    const data = mergeLinkedControls(policy)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((control) => ({
+        control: { id: control.id, name: control.name },
+        tasks: control.tasks,
+      }));
 
     const uniqueTaskIds = new Set<string>();
     for (const group of data) {

@@ -661,6 +661,61 @@ describe('PoliciesController', () => {
       expect(result.mappedControls).toEqual([]);
     });
 
+    it('includes controls linked per framework instance, without duplicates', async () => {
+      const { db } = require('@db');
+      const control = (id: string) => ({
+        id,
+        name: id,
+        description: null,
+        requirementsMapped: [],
+      });
+      db.policy.findFirst.mockResolvedValue({
+        id: 'pol_1',
+        controls: [control('ctrl_1')],
+        frameworkControlLinks: [
+          { control: control('ctrl_1') },
+          { control: control('ctrl_2') },
+          { control: control('ctrl_2') },
+        ],
+      });
+      db.control.findMany.mockResolvedValue([]);
+
+      const result = await controller.getPolicyControls(
+        'pol_1',
+        orgId,
+        mockAuthContext,
+      );
+
+      expect(result.mappedControls.map((c) => c.id)).toEqual([
+        'ctrl_1',
+        'ctrl_2',
+      ]);
+    });
+
+    it('lists tasks of framework-linked controls as evidence', async () => {
+      const { db } = require('@db');
+      db.policy.findFirst.mockResolvedValue({
+        id: 'pol_1',
+        controls: [],
+        frameworkControlLinks: [
+          { control: { id: 'ctrl_2', name: 'B', tasks: [{ id: 'tsk_2' }] } },
+          { control: { id: 'ctrl_1', name: 'A', tasks: [{ id: 'tsk_1' }] } },
+        ],
+      });
+
+      const result = await controller.getPolicyEvidenceTasks(
+        'pol_1',
+        orgId,
+        mockAuthContext,
+      );
+
+      expect(result.data.map((d) => d.control.id)).toEqual([
+        'ctrl_1',
+        'ctrl_2',
+      ]);
+      expect(result.count).toBe(2);
+    });
+
     it('scopes the requirementsMapped query to the caller organization', async () => {
       const { db } = require('@db');
       db.policy.findFirst.mockResolvedValue({ id: 'pol_1', controls: [] });
